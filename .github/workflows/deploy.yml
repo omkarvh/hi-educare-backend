@@ -1,0 +1,43 @@
+name: Deploy to hiideals
+
+# Runs on the self-hosted runner ON hiideals. On every push to main it syncs the
+# latest code into the deploy dir (~/hi-educare) — preserving server-only files
+# like .env.production, the storage volume, and the DB seed — then rebuilds and
+# restarts the Docker stack. Live in ~1-3 min (composer/npm layers stay cached).
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, hiideals]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Sync code into ~/hi-educare
+        run: |
+          rsync -a --delete \
+            --exclude '.git' \
+            --exclude '.env' \
+            --exclude '.env.production' \
+            --exclude 'storage' \
+            --exclude 'docker/db-init' \
+            --exclude 'vendor' \
+            --exclude 'node_modules' \
+            --exclude 'hi-educare.tar.gz' \
+            --exclude 'reset_pwd.sql' \
+            "$GITHUB_WORKSPACE/" "$HOME/hi-educare/"
+
+      - name: Rebuild & restart stack
+        run: |
+          cd "$HOME/hi-educare"
+          docker compose -p hi-educare up -d --build
+
+      - name: Show status
+        run: |
+          cd "$HOME/hi-educare"
+          docker compose -p hi-educare ps --format '{{.Name}} {{.Status}}'
+          curl -s -o /dev/null -w 'app HTTP: %{http_code}\n' --max-time 15 http://localhost:8091 || true
