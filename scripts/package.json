@@ -1,0 +1,15 @@
+{
+    "name": "face-vector-tools",
+    "version": "1.0.0",
+    "private": true,
+    "description": "Face vector extraction tools for school ERP face login",
+    "scripts": {
+        "extract": "node extract_face_vector.js",
+        "download-models": "node download_models.js"
+    },
+    "dependencies": {
+        "@vladmandic/face-api": "^1.7.14",
+        "canvas": "^2.11.2",
+        "@tensorflow/tfjs-node": "^4.22.0"
+    }
+}

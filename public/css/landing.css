@@ -1,0 +1,246 @@
+/* ============================================================
+   Public site shared styles (landing + blog + custom pages)
+   Consumes the CSS variables defined in layouts/app_public.blade.php
+   (:root — brand tokens from settings, nav/footer colors).
+   Static rules only: anything needing PHP stays in the layout.
+   ============================================================ */
+
+html { scroll-behavior: smooth; }
+
+body {
+    font-family: var(--font-body);
+    background-color: #fff;
+    color: var(--text);
+    overflow-x: clip;
+    line-height: 1.6;
+}
+
+h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-head);
+    color: var(--dark);
+}
+
+/* ── Theme utilities (kept from the old inline block) ── */
+.text-primary   { color: var(--primary) !important; }
+.bg-primary     { background-color: rgba(var(--primary-rgb), var(--bs-bg-opacity, 1)) !important; }
+.border-primary { border-color: var(--primary) !important; }
+
+.theme-text-primary { color: var(--primary) !important; }
+.theme-bg-primary   { background-color: var(--primary) !important; }
+.theme-bg-primary-soft {
+    background-color: var(--p-soft) !important;
+    color: var(--primary) !important;
+}
+.theme-icon-box {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--primary);
+    background-color: var(--p-soft);
+}
+
+/* ── Buttons ── */
+.btn-primary {
+    background: var(--primary);
+    border: none;
+    padding: 10px 25px;
+    font-weight: 700;
+    border-radius: var(--r-btn);
+    box-shadow: 0 6px 18px -6px var(--primary);
+    transition: transform 0.2s, box-shadow 0.2s, filter 0.2s;
+}
+.btn-primary:hover {
+    background: color-mix(in srgb, var(--primary), black 10%);
+    transform: translateY(-1px);
+}
+.btn-outline-primary {
+    color: var(--primary);
+    border: 2px solid var(--primary);
+    font-weight: 700;
+    padding: 8px 25px;
+    border-radius: var(--r-btn);
+}
+.btn-outline-primary:hover {
+    background-color: var(--primary);
+    border-color: var(--primary);
+    color: #fff;
+}
+
+/* ── Navbar ── */
+.navbar {
+    transition: all 0.3s ease;
+    padding: 1.2rem 0;
+}
+.navbar-style-glass {
+    background: color-mix(in srgb, var(--nav-bg) 80%, transparent) !important;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+.navbar-style-solid { background: var(--nav-bg) !important; }
+.navbar-style-transparent { background: transparent !important; }
+.navbar-style-transparent.navbar-scrolled { background: var(--nav-bg) !important; }
+
+.navbar-brand {
+    font-weight: 800;
+    font-size: 1.6rem;
+    color: var(--nav-text) !important;
+    letter-spacing: -0.5px;
+}
+.nav-link {
+    font-weight: 600;
+    color: var(--nav-text) !important;
+    margin: 0 10px;
+    transition: opacity 0.2s, color 0.2s, transform 0.2s;
+    opacity: 0.9;
+}
+.nav-link:hover {
+    opacity: 1;
+    color: var(--primary) !important;
+    transform: translateY(-1px);
+}
+.navbar-toggler-icon { background-image: none; }
+.navbar-toggler { color: var(--nav-text); font-size: 1.4rem; }
+
+/* ── Footer ── */
+.footer {
+    background-color: var(--footer-bg);
+    color: var(--footer-text);
+    padding: 80px 0 40px;
+}
+.footer h5, .footer h6 { color: var(--footer-text); font-family: var(--font-head); }
+.footer p, .footer li { color: var(--footer-text); opacity: 0.8; }
+.footer a {
+    color: var(--footer-text);
+    text-decoration: none;
+    opacity: 0.8;
+    transition: opacity 0.2s, color 0.2s;
+}
+.footer a:hover { opacity: 1; color: var(--primary); }
+.footer .footer-social a { font-size: 1.15rem; }
+
+/* ── Landing section primitives (Phase 0 — sections adopt these in Phase 2) ── */
+.lp-section { padding: var(--sect-pad) 0; }
+.lp-section-soft { background: var(--bg-soft); }
+.lp-section-dark { background: var(--dark); }
+.lp-section-dark h1, .lp-section-dark h2, .lp-section-dark h3 { color: #fff; }
+
+.lp-head { text-align: center; margin-bottom: 2.5rem; }
+.lp-head-left { text-align: left; }
+.lp-eyebrow {
+    display: inline-block;
+    background: var(--p-soft);
+    color: var(--primary);
+    font-weight: 700;
+    font-size: .75rem;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    padding: .35rem .9rem;
+    border-radius: var(--r-pill);
+    margin-bottom: .9rem;
+}
+.lp-title {
+    font-family: var(--font-head);
+    font-weight: 700;
+    color: var(--dark);
+    font-size: clamp(1.6rem, 1.1rem + 1.6vw, 2.4rem);
+    line-height: 1.25;
+}
+.lp-title .lp-accent { color: var(--primary); }
+.lp-subtitle {
+    color: var(--muted);
+    font-size: clamp(.9rem, .8rem + .3vw, 1.05rem);
+    max-width: 620px;
+    margin: .6rem auto 0;
+}
+.lp-head-left .lp-subtitle { margin-left: 0; }
+
+.lp-card {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: var(--r-card);
+    box-shadow: var(--shadow-card);
+    transition: transform .2s, border-color .2s, box-shadow .2s;
+}
+.lp-card:hover {
+    transform: translateY(-3px);
+    border-color: var(--p-border);
+    box-shadow: var(--shadow-pop);
+}
+
+.lp-btn {
+    display: inline-block;
+    background: var(--primary);
+    color: #fff;
+    font-family: var(--font-head);
+    font-weight: 700;
+    border: none;
+    border-radius: var(--r-btn);
+    padding: .7rem 1.6rem;
+    box-shadow: 0 6px 18px -6px var(--primary);
+    transition: transform .2s, filter .2s;
+    text-decoration: none;
+}
+.lp-btn:hover { filter: brightness(1.05); transform: translateY(-1px); color: #fff; }
+
+.lp-btn-ghost {
+    display: inline-block;
+    background: #fff;
+    color: var(--muted);
+    font-weight: 700;
+    border: 1px solid var(--border);
+    border-radius: var(--r-btn);
+    padding: .7rem 1.6rem;
+    transition: color .2s, border-color .2s;
+    text-decoration: none;
+}
+.lp-btn-ghost:hover { color: var(--primary); border-color: var(--primary); }
+
+.lp-icon-tile {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    border-radius: var(--r-chip);
+    background: var(--p-soft);
+    color: var(--primary);
+    font-size: 1.2rem;
+}
+
+/* ── Per-section background override (content.bg, set on the anchor wrapper) ── */
+.lp-secbg-white > section { background: #fff !important; background-image: none !important; }
+.lp-secbg-soft > section { background: var(--bg-soft) !important; background-image: none !important; }
+.lp-secbg-dark > section { background: var(--dark) !important; background-image: none !important; }
+.lp-secbg-brand > section { background: var(--grad) !important; }
+.lp-secbg-dark > section h1, .lp-secbg-dark > section h2, .lp-secbg-dark > section h3,
+.lp-secbg-brand > section h1, .lp-secbg-brand > section h2, .lp-secbg-brand > section h3 { color: #fff; }
+
+/* ── Effects layer (landing-effects.js; toggles in Appearance) ── */
+.lp-progress-bar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 3px;
+    width: 0;
+    background: var(--grad);
+    z-index: 9999;
+    box-shadow: 0 0 10px rgba(var(--primary-rgb), .5);
+}
+.lp-rv { opacity: 0; transform: translateY(24px); transition: opacity .6s ease, transform .6s ease; }
+.lp-rv.lp-rv-in { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) {
+    .lp-rv { opacity: 1; transform: none; transition: none; }
+}
+
+/* ── Misc utilities ── */
+.hover-lift { transition: transform 0.3s ease; }
+.hover-lift:hover { transform: translateY(-5px); }
+
+@media (hover: none) {
+    .lp-card:hover, .hover-lift:hover, .btn-primary:hover, .lp-btn:hover { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .lp-card, .hover-lift, .btn-primary, .lp-btn, .nav-link { transition: none; }
+}

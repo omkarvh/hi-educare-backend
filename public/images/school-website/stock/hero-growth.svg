@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice">
+  <!-- Theme-adaptive hero artwork: rising podium + graduation cap, white-alpha over transparent bg. -->
+  <defs>
+    <pattern id="swdots3" width="46" height="46" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.6" fill="rgba(255,255,255,.05)"/>
+    </pattern>
+  </defs>
+  <rect width="1600" height="900" fill="url(#swdots3)"/>
+
+  <!-- Halo -->
+  <circle cx="1380" cy="300" r="170" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="2"/>
+
+  <!-- Ground line -->
+  <path d="M60 780h1480" stroke="rgba(255,255,255,.12)" stroke-width="2" stroke-linecap="round"/>
+
+  <!-- Rising steps -->
+  <g fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.13)" stroke-width="2">
+    <rect x="1080" y="702" width="112" height="78"/>
+    <rect x="1204" y="652" width="112" height="128"/>
+    <rect x="1328" y="596" width="112" height="184"/>
+  </g>
+  <g fill="rgba(255,255,255,.12)" font-family="Georgia,serif" font-size="34" text-anchor="middle">
+    <text x="1136" y="750">III</text>
+    <text x="1260" y="724">II</text>
+    <text x="1384" y="696">I</text>
+  </g>
+
+  <!-- Ascent path -->
+  <path d="M1010 700C1110 660 1240 610 1352 540" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 16"/>
+  <path d="M1352 540l22-6-8 22" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Graduation cap above podium -->
+  <g stroke="rgba(255,255,255,.16)" stroke-width="2.5" stroke-linejoin="round">
+    <path d="M1384 428l86 30-86 30-86-30z" fill="rgba(255,255,255,.08)"/>
+    <path d="M1340 474v40c26 22 62 22 88 0v-40" fill="rgba(255,255,255,.05)"/>
+    <path d="M1470 458v52" fill="none" stroke-linecap="round"/>
+    <circle cx="1470" cy="516" r="5" fill="rgba(255,255,255,.16)" stroke="none"/>
+  </g>
+
+  <!-- Stars -->
+  <path d="M1140 500l7 15 15 7-15 7-7 15-7-15-15-7 15-7z" fill="rgba(255,255,255,.12)"/>
+  <path d="M1520 430l5 11 11 5-11 5-5 11-5-11-11-5 11-5z" fill="rgba(255,255,255,.10)"/>
+  <path d="M1040 380l4 9 9 4-9 4-4 9-4-9-9-4 9-4z" fill="rgba(255,255,255,.09)"/>
+
+  <!-- Laurel hints -->
+  <path d="M1000 780c-6-56 10-104 44-142" fill="none" stroke="rgba(255,255,255,.10)" stroke-width="2.5" stroke-linecap="round"/>
+  <g fill="rgba(255,255,255,.08)">
+    <ellipse cx="1012" cy="726" rx="16" ry="7" transform="rotate(-52 1012 726)"/>
+    <ellipse cx="1024" cy="688" rx="16" ry="7" transform="rotate(-44 1024 688)"/>
+    <ellipse cx="1042" cy="654" rx="16" ry="7" transform="rotate(-36 1042 654)"/>
+  </g>
+</svg>

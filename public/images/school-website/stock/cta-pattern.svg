@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 640" preserveAspectRatio="xMidYMid slice">
+  <!-- Theme-adaptive decorative texture for CTA / stats bands. -->
+  <defs>
+    <pattern id="swdots5" width="44" height="44" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.5" fill="rgba(255,255,255,.05)"/>
+    </pattern>
+  </defs>
+  <rect width="1600" height="640" fill="url(#swdots5)"/>
+
+  <circle cx="120" cy="560" r="230" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="2"/>
+  <circle cx="120" cy="560" r="160" fill="none" stroke="rgba(255,255,255,.06)" stroke-width="2"/>
+  <circle cx="1500" cy="60" r="220" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="2"/>
+  <circle cx="1500" cy="60" r="150" fill="none" stroke="rgba(255,255,255,.06)" stroke-width="2"/>
+  <circle cx="1500" cy="60" r="80" fill="rgba(255,255,255,.04)"/>
+
+  <path d="M-40 520 C 300 420 520 470 780 380" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="80" stroke-linecap="round"/>
+  <path d="M860 300 C 1120 210 1320 260 1660 140" fill="none" stroke="rgba(255,255,255,.05)" stroke-width="80" stroke-linecap="round"/>
+
+  <path d="M340 160l6 13 13 6-13 6-6 13-6-13-13-6 13-6z" fill="rgba(255,255,255,.12)"/>
+  <path d="M1240 500l6 13 13 6-13 6-6 13-6-13-13-6 13-6z" fill="rgba(255,255,255,.10)"/>
+  <path d="M760 90l4 9 9 4-9 4-4 9-4-9-9-4 9-4z" fill="rgba(255,255,255,.09)"/>
+  <path d="M1080 560l4 9 9 4-9 4-4 9-4-9-9-4 9-4z" fill="rgba(255,255,255,.08)"/>
+</svg>

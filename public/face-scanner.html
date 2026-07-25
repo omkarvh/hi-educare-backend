@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Face Scanner</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body, html {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #ffffff;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    }
+    video {
+      position: absolute; top: 0; left: 0;
+      width: 100%; height: 100%;
+      object-fit: cover; transform: scaleX(-1);
+    }
+    #snapshot-canvas { display: none; }
+
+    #loading-screen {
+      position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+      background: #ffffff;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      z-index: 20; transition: opacity 0.5s ease;
+    }
+    #loading-screen.hidden { opacity: 0; pointer-events: none; }
+    .spinner {
+      width: 48px; height: 48px;
+      border: 4px solid #e2e8f0;
+      border-top-color: #3b82f6;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .loading-text {
+      color: #1e293b; font-size: 15px; margin-top: 20px;
+      text-align: center; line-height: 1.5;
+    }
+    .loading-sub {
+      color: #94a3b8; font-size: 12px; margin-top: 8px;
+    }
+  </style>
+</head>
+<body>
+  <video id="cam" autoplay playsinline muted></video>
+  <canvas id="snapshot-canvas"></canvas>
+
+  <div id="loading-screen">
+    <div class="spinner"></div>
+    <div class="loading-text" id="load-msg">Preparing Face Scanner...</div>
+    <div class="loading-sub">This may take a moment on first use</div>
+  </div>
+
+  <script>
+    let modelsLoaded = false;
+    let stream = null;
+    let isCapturing = false;
+    let loopRunning = false;
+
+    const video       = document.getElementById('cam');
+    const snapCanvas  = document.getElementById('snapshot-canvas');
+    const snapCtx     = snapCanvas.getContext('2d');
+    const loadScreen  = document.getElementById('loading-screen');
+    const loadMsg     = document.getElementById('load-msg');
+    const MODEL_URL   = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model';
+
+    function setLoadMsg(msg) {
+      console.log('[FACE-INIT] ' + msg);
+      loadMsg.textContent = msg;
+    }
+
+    function setStatus(msg) {
+      console.log('[FACE-STATUS] ' + msg);
+    }
+
+    function postToApp(data) {
+      try {
+        console.log('[FACE-POST] type=' + data.type + ' msg=' + (data.message || ''));
+        if (window.flutter_inappwebview) {
+          window.flutter_inappwebview.callHandler('FaceApiHandler', JSON.stringify(data));
+          return;
+        }
+        if (window.FaceApiChannel) {
+          window.FaceApiChannel.postMessage(JSON.stringify(data));
+          return;
+        }
+        console.warn('[FACE-POST] No Flutter bridge found!');
+      } catch (e) {
+        console.error('[FACE-POST] Error:', e);
+      }
+    }
+
+    function loadScript(src) {
+      return new Promise((resolve, reject) => {
+        console.log('[FACE-INIT] Loading script: ' + src);
+        const s = document.createElement('script');
+        s.src = src;
+        s.onload = () => { console.log('[FACE-INIT] Script loaded OK'); resolve(); };
+        s.onerror = () => reject(new Error('Failed to load AI library'));
+        document.head.appendChild(s);
+      });
+    }
+
+    /**
+     * Capture JPEG snapshot from live video, cropped around face.
+     */
+    function captureSnapshot(detection) {
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      if (!vw || !vh) return null;
+
+      let sx = 0, sy = 0, sw = vw, sh = vh;
+      if (detection && detection.detection) {
+        const box = detection.detection.box;
+        const pad = Math.max(box.width, box.height) * 0.5;
+        sx = Math.max(0, Math.round(box.x - pad));
+        sy = Math.max(0, Math.round(box.y - pad));
+        sw = Math.min(vw - sx, Math.round(box.width + pad * 2));
+        sh = Math.min(vh - sy, Math.round(box.height + pad * 2));
+      }
+
+      const outSize = 256;
+      snapCanvas.width = outSize;
+      snapCanvas.height = outSize;
+      snapCtx.save();
+      snapCtx.translate(outSize, 0);
+      snapCtx.scale(-1, 1);
+      snapCtx.drawImage(video, sx, sy, sw, sh, 0, 0, outSize, outSize);
+      snapCtx.restore();
+      return snapCanvas.toDataURL('image/jpeg', 0.85);
+    }
+
+    // ── Init ──────────────────────────────────────────────────────
+    async function init() {
+      try {
+        setLoadMsg('Loading Face AI library...');
+        postToApp({ type: 'status', message: 'loading-library' });
+        await loadScript('https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.js');
+
+        setLoadMsg('Downloading face models...');
+        postToApp({ type: 'status', message: 'loading-models' });
+        await Promise.all([
+          faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL).then(() => console.log('[FACE-INIT] tinyFaceDetector OK')),
+          faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL).then(() => console.log('[FACE-INIT] faceLandmark68Net OK')),
+          faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL).then(() => console.log('[FACE-INIT] faceRecognitionNet OK'))
+        ]);
+        modelsLoaded = true;
+        console.log('[FACE-INIT] All 3 models loaded');
+
+        setLoadMsg('Opening camera...');
+        postToApp({ type: 'status', message: 'opening-camera' });
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+        video.srcObject = stream;
+        await video.play();
+        console.log('[FACE-INIT] Video: ' + video.videoWidth + 'x' + video.videoHeight);
+
+        loadScreen.classList.add('hidden');
+        console.log('[FACE-INIT] ====== SENDING READY ======');
+        postToApp({ type: 'ready' });
+        startDetectLoop();
+      } catch (e) {
+        console.error('[FACE-INIT] FATAL:', e);
+        setLoadMsg('Error: ' + (e.message || e));
+        postToApp({ type: 'error', message: 'Init failed: ' + (e.message || String(e)) });
+      }
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    // SINGLE-CALL FULL PIPELINE using TinyFaceDetector.
+    //
+    // Why TinyFaceDetector instead of SSD?
+    // - SSD needs a large viewport (>400px) to detect faces reliably.
+    // - Our WebView is only ~240x310 pixels inside the Flutter oval.
+    // - TinyFaceDetector works well on small viewports.
+    //
+    // The 128-d vector quality is IDENTICAL because:
+    //   Detector (TinyFace) → bounding box only
+    //   faceLandmark68Net   → finds 68 landmarks (same model always)
+    //   faceRecognitionNet  → extracts 128-d descriptor (same model always)
+    // The detector does NOT affect vector quality.
+    // ══════════════════════════════════════════════════════════════
+
+    const DETECT_OPTIONS = null; // set after models load
+
+    function getDetectOptions() {
+      // inputSize 416 = high quality bounding boxes for the full pipeline
+      return new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.3 });
+    }
+
+    function startDetectLoop() {
+      if (loopRunning || isCapturing) return;
+      loopRunning = true;
+      console.log('[FACE-DETECT] Starting full-pipeline loop (TinyFace → landmarks → descriptor)');
+      runDetectFrame();
+    }
+
+    async function runDetectFrame() {
+      if (!loopRunning || isCapturing || !modelsLoaded || !stream) return;
+
+      try {
+        // ONE atomic call: detect + landmarks + descriptor
+        // If this succeeds, we have the 128-d vector immediately.
+        const detection = await faceapi
+          .detectSingleFace(video, getDetectOptions())
+          .withFaceLandmarks()
+          .withFaceDescriptor();
+
+        if (detection) {
+          const score = detection.detection.score;
+          console.log('[FACE-DETECT] ✅ Full pipeline SUCCESS! Score=' + score.toFixed(3));
+
+          // Stop loop and send result
+          loopRunning = false;
+          isCapturing = true;
+
+          const vector = Array.from(detection.descriptor);
+          const snapshot = captureSnapshot(detection);
+          console.log('[FACE-CAPTURE] Vector: ' + vector.length + '-d → Flutter');
+          postToApp({ type: 'result', vector: vector, snapshot: snapshot });
+          return;
+        } else {
+          postToApp({ type: 'status', message: 'no-face' });
+        }
+      } catch (e) {
+        console.error('[FACE-DETECT] Pipeline error:', e);
+      }
+
+      // Full pipeline takes ~1-2s on mobile, 500ms gap is fine
+      if (loopRunning) {
+        setTimeout(runDetectFrame, 500);
+      }
+    }
+
+    // ── Retry from Flutter (after failed auth) ───────────────────
+    function retryCapture() {
+      console.log('[FACE-RETRY] Retry from Flutter');
+      isCapturing = false;
+      loopRunning = false;
+      setTimeout(startDetectLoop, 1000);
+    }
+
+    // ── Manual capture for enrollment ────────────────────────────
+    async function captureAndExtract() {
+      if (!modelsLoaded || !stream) {
+        postToApp({ type: 'error', message: 'Camera or AI not ready' });
+        return;
+      }
+      isCapturing = true;
+      loopRunning = false;
+      try {
+        const detection = await faceapi
+          .detectSingleFace(video, getDetectOptions())
+          .withFaceLandmarks()
+          .withFaceDescriptor();
+
+        if (detection) {
+          const snapshot = captureSnapshot(detection);
+          postToApp({ type: 'result', vector: Array.from(detection.descriptor), snapshot: snapshot });
+        } else {
+          postToApp({ type: 'error', message: 'No face detected. Please try again.' });
+        }
+      } catch (err) {
+        postToApp({ type: 'error', message: 'Scan error: ' + err.message });
+      } finally {
+        isCapturing = false;
+      }
+    }
+
+    console.log('[FACE-INIT] Page loaded. Starting init...');
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', init);
+    } else {
+      init();
+    }
+  </script>
+</body>
+</html>

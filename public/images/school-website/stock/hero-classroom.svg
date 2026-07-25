@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice">
+  <!-- Theme-adaptive hero artwork: open book + atom orbits, white-alpha over transparent bg. -->
+  <defs>
+    <pattern id="swdots2" width="46" height="46" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.6" fill="rgba(255,255,255,.05)"/>
+    </pattern>
+  </defs>
+  <rect width="1600" height="900" fill="url(#swdots2)"/>
+
+  <!-- Halo -->
+  <circle cx="1260" cy="380" r="230" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="2"/>
+
+  <!-- Atom orbits -->
+  <g fill="none" stroke="rgba(255,255,255,.11)" stroke-width="2.5">
+    <ellipse cx="1260" cy="392" rx="170" ry="58"/>
+    <ellipse cx="1260" cy="392" rx="170" ry="58" transform="rotate(60 1260 392)"/>
+    <ellipse cx="1260" cy="392" rx="170" ry="58" transform="rotate(-60 1260 392)"/>
+  </g>
+  <circle cx="1260" cy="392" r="9" fill="rgba(255,255,255,.18)"/>
+  <circle cx="1430" cy="392" r="6" fill="rgba(255,255,255,.20)"/>
+  <circle cx="1178" cy="252" r="6" fill="rgba(255,255,255,.16)"/>
+  <circle cx="1170" cy="534" r="6" fill="rgba(255,255,255,.16)"/>
+
+  <!-- Sparkles -->
+  <path d="M960 300l6 14 14 6-14 6-6 14-6-14-14-6 14-6z" fill="rgba(255,255,255,.13)"/>
+  <path d="M1500 200l5 11 11 5-11 5-5 11-5-11-11-5 11-5z" fill="rgba(255,255,255,.10)"/>
+  <path d="M1050 180l4 9 9 4-9 4-4 9-4-9-9-4 9-4z" fill="rgba(255,255,255,.09)"/>
+
+  <!-- Pencil -->
+  <g stroke="rgba(255,255,255,.15)" stroke-width="2.5" fill="rgba(255,255,255,.05)" stroke-linejoin="round">
+    <path d="M940 520l96 96-30 8-8 30-96-96z" transform="rotate(3 970 560)"/>
+    <path d="M902 558l96 96" fill="none" stroke="rgba(255,255,255,.08)"/>
+  </g>
+
+  <!-- Open book -->
+  <g stroke="rgba(255,255,255,.14)" stroke-width="2.5" fill="rgba(255,255,255,.06)" stroke-linejoin="round">
+    <path d="M1050 656c66-30 128-30 190 -4v148c-62-26-124-26-190 4z"/>
+    <path d="M1430 656c-66-30-128-30-190 -4v148c62-26 124-26 190 4z"/>
+  </g>
+  <path d="M1240 652v148" stroke="rgba(255,255,255,.16)" stroke-width="2.5"/>
+  <!-- Text lines -->
+  <g stroke="rgba(255,255,255,.12)" stroke-width="3" stroke-linecap="round">
+    <path d="M1086 682c40-14 78-16 122-6"/>
+    <path d="M1086 712c40-14 78-16 122-6"/>
+    <path d="M1086 742c30-10 58-13 90-8"/>
+    <path d="M1394 682c-40-14-78-16-122-6"/>
+    <path d="M1394 712c-40-14-78-16-122-6"/>
+    <path d="M1394 742c-30-10-58-13-90-8"/>
+  </g>
+
+  <!-- Ground shadow -->
+  <ellipse cx="1240" cy="826" rx="220" ry="12" fill="rgba(255,255,255,.05)"/>
+</svg>

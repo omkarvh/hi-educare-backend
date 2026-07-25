@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" preserveAspectRatio="xMidYMax slice">
+  <!-- Theme-adaptive 4:3 artwork for the About placeholder panel. -->
+  <defs>
+    <pattern id="swdots4" width="42" height="42" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.5" fill="rgba(255,255,255,.06)"/>
+    </pattern>
+  </defs>
+  <rect width="1200" height="900" fill="url(#swdots4)"/>
+
+  <circle cx="920" cy="200" r="120" fill="none" stroke="rgba(255,255,255,.10)" stroke-width="2"/>
+  <circle cx="920" cy="200" r="82" fill="rgba(255,255,255,.05)"/>
+
+  <path d="M250 262c13-11 26-11 39 0" stroke="rgba(255,255,255,.16)" stroke-width="3" fill="none" stroke-linecap="round"/>
+  <path d="M320 236c11-9 22-9 33 0" stroke="rgba(255,255,255,.12)" stroke-width="3" fill="none" stroke-linecap="round"/>
+
+  <path d="M80 740h1040" stroke="rgba(255,255,255,.14)" stroke-width="2" stroke-linecap="round"/>
+
+  <g fill="rgba(255,255,255,.07)" stroke="rgba(255,255,255,.15)" stroke-width="2">
+    <rect x="330" y="560" width="180" height="180"/>
+    <rect x="322" y="546" width="196" height="14"/>
+    <rect x="690" y="560" width="180" height="180"/>
+    <rect x="682" y="546" width="196" height="14"/>
+    <rect x="510" y="430" width="180" height="310"/>
+    <path d="M498 430 L600 340 L702 430 Z"/>
+    <path d="M572 740v-50a28 28 0 0 1 56 0v50z"/>
+  </g>
+
+  <path d="M600 340v-58" stroke="rgba(255,255,255,.20)" stroke-width="3" stroke-linecap="round" fill="none"/>
+  <path d="M600 284h42v22h-42z" fill="rgba(255,255,255,.16)"/>
+
+  <circle cx="600" cy="480" r="26" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.22)" stroke-width="2.5"/>
+  <path d="M600 480v-15M600 480l11 8" stroke="rgba(255,255,255,.24)" stroke-width="2.5" stroke-linecap="round"/>
+
+  <g fill="rgba(255,255,255,.13)">
+    <rect x="352" y="590" width="22" height="34" rx="2"/>
+    <rect x="394" y="590" width="22" height="34" rx="2"/>
+    <rect x="436" y="590" width="22" height="34" rx="2"/>
+    <rect x="352" y="662" width="22" height="34" rx="2"/>
+    <rect x="394" y="662" width="22" height="34" rx="2"/>
+    <rect x="436" y="662" width="22" height="34" rx="2"/>
+    <rect x="712" y="590" width="22" height="34" rx="2"/>
+    <rect x="754" y="590" width="22" height="34" rx="2"/>
+    <rect x="796" y="590" width="22" height="34" rx="2"/>
+    <rect x="712" y="662" width="22" height="34" rx="2"/>
+    <rect x="754" y="662" width="22" height="34" rx="2"/>
+    <rect x="796" y="662" width="22" height="34" rx="2"/>
+    <rect x="586" y="540" width="28" height="42" rx="2"/>
+  </g>
+
+  <g stroke="rgba(255,255,255,.15)" stroke-width="2">
+    <circle cx="230" cy="656" r="46" fill="rgba(255,255,255,.06)"/>
+    <path d="M230 702v38" stroke-linecap="round"/>
+    <circle cx="980" cy="668" r="40" fill="rgba(255,255,255,.06)"/>
+    <path d="M980 708v32" stroke-linecap="round"/>
+  </g>
+</svg>

@@ -1,0 +1,57 @@
+# ProjectWorlds Multi-School ERP — hiideals deployment stack
+# Bring up:  docker compose up -d --build
+# The app is exposed on host port 8091 → point your Cloudflare tunnel ingress
+# rule at http://localhost:8091 for your domain.
+services:
+  app:
+    build: .
+    image: school-erp:latest
+    restart: unless-stopped
+    depends_on:
+      - db
+    environment:
+      CONTAINER_ROLE: web
+      RUN_MIGRATIONS: "false"   # fresh install imports the .sql dump; set true only for vendor updates
+    volumes:
+      - ./.env.production:/var/www/html/.env:ro
+      - erp_storage:/var/www/html/storage/app
+    ports:
+      - "8091:80"
+
+  scheduler:
+    image: school-erp:latest
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      CONTAINER_ROLE: scheduler
+    volumes:
+      - ./.env.production:/var/www/html/.env:ro
+      - erp_storage:/var/www/html/storage/app
+    command: sh -c "while true; do php artisan schedule:run --no-interaction; sleep 60; done"
+
+  # NOTE: no dedicated queue worker — with QUEUE_WORKER_MODE=scheduler the
+  # scheduler container runs `queue:work --stop-when-empty` every minute
+  # (the vendor's shared-hosting design). One less container to babysit.
+
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    # Creds are hardcoded here (not ${} interpolated) so Compose never picks up
+    # the app's dev .env by mistake. These MUST match DB_* in .env.production.
+    # Change both places before a real deploy.
+    environment:
+      MYSQL_DATABASE: school_erp
+      MYSQL_USER: erp
+      MYSQL_PASSWORD: ChangeMe_DB_Pass_9271
+      MYSQL_ROOT_PASSWORD: ChangeMe_Root_Pass_4463
+    volumes:
+      - erp_db:/var/lib/mysql
+      # Any *.sql here is imported automatically on FIRST run (empty data dir):
+      - ./docker/db-init:/docker-entrypoint-initdb.d:ro
+    # NOTE: no `command:` — MySQL 8.4 removed --default-authentication-plugin
+    # (caching_sha2_password is already the default), and passing it aborts startup.
+
+volumes:
+  erp_storage:
+  erp_db:
