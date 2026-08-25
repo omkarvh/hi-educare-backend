@@ -25,8 +25,27 @@ class AppsCenterController extends Controller
         // ?category= is kept only to pre-select a pill from deep links.
         $tools = $this->registry->getGalleryTools($primaryRole);
 
+        // Filter pills come from config, plus any category present in the data
+        // that config does not declare. Without that fallback a mis-filed tool
+        // is counted in "All" but belongs to no pill, so clicking any filter
+        // makes it disappear entirely — which is how Financial Analytics
+        // (`data_analytics`) went missing from the gallery.
         $categories = $this->registry->getCategories();
+        foreach ($tools->pluck('category')->unique() as $key) {
+            if ($key === null || isset($categories[$key])) {
+                continue;
+            }
+            $categories[$key] = [
+                'name'  => str_replace('_', ' ', ucfirst($key)),
+                'icon'  => 'fas fa-tag',
+                'color' => '#6c757d',
+            ];
+        }
 
-        return view('apps.center.index', compact('tools', 'categories', 'category'));
+        // The shelf shows working software; the roadmap is opt-in.
+        $comingSoonCount = $tools->where('status', 'coming_soon')->count();
+        $liveCount = $tools->count() - $comingSoonCount;
+
+        return view('apps.center.index', compact('tools', 'categories', 'category', 'comingSoonCount', 'liveCount'));
     }
 }

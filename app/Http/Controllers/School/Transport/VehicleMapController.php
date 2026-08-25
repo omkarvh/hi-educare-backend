@@ -14,8 +14,26 @@ class VehicleMapController extends Controller
      */
     public function index()
     {
-        $vehicles = Vehicle::where('tracking_enabled', true)->get();
-        return view('school.transport.tracking.index', compact('vehicles'));
+        $vehicles = Vehicle::where('tracking_enabled', true)
+            // The real driver is a TransportDriver assigned to the bus; the
+            // `driver_name` column on vehicles is the legacy free-text field and
+            // is only a fallback now.
+            ->with('drivers:id,vehicle_id,name,phone')
+            ->orderBy('vehicle_number')
+            ->get();
+
+        // Last known ping per bus in ONE query rather than one per vehicle —
+        // same shape Live Operations uses. Without it this page cannot say
+        // which of the buses listed are actually reporting, which is the only
+        // question a "live tracking" list is really being asked.
+        $lastPings = VehicleTracking::whereIn('id', function ($q) use ($vehicles) {
+            $q->selectRaw('MAX(id)')
+                ->from('vehicle_trackings')
+                ->whereIn('vehicle_id', $vehicles->pluck('id')->all())
+                ->groupBy('vehicle_id');
+        })->get()->keyBy('vehicle_id');
+
+        return view('school.transport.tracking.index', compact('vehicles', 'lastPings'));
     }
 
     /**

@@ -20,16 +20,16 @@ class AssignFeeController extends Controller
         if ($request->ajax()) {
             $currentSession = app(\App\Services\Academic\AcademicYearService::class)->current();
 
-            $query = Student::with(['studentFees' => function ($q) {
-                $q->select('id', 'student_id', 'fee_group_id');
-            }])
-                ->whereHas('sessions', function ($query) use ($request, $currentSession) {
-                    $query->where('school_class_id', $request->class_id)
-                        ->where('academic_session_id', $currentSession->id);
-                    if ($request->filled('section_id')) {
-                        $query->where('section_id', $request->section_id);
-                    }
-                })
+            // Roster: assigning a NEW fee group to a child whose exit is already
+            // recorded creates a due that nobody will ever collect.
+            $enr = Student::ENROLLMENT_ALIAS;
+
+            $query = Student::onRoster($currentSession->id)
+                ->with(['studentFees' => function ($q) {
+                    $q->select('id', 'student_id', 'fee_group_id');
+                }])
+                ->where("{$enr}.school_class_id", $request->class_id)
+                ->when($request->filled('section_id'), fn ($q) => $q->where("{$enr}.section_id", $request->section_id))
                 ->select('students.id', 'students.admission_no', 'students.roll_no', 'students.first_name', 'students.last_name');
 
             return DataTables::of($query)
@@ -43,19 +43,21 @@ class AssignFeeController extends Controller
                 ->make(true);
         }
 
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         $feeGroups = FeeGroup::all();
         $studentsCount = 0;
 
         if ($request->filled('class_id')) {
             $currentSession = app(\App\Services\Academic\AcademicYearService::class)->current();
-            $studentsCount = Student::whereHas('sessions', function ($query) use ($request, $currentSession) {
-                $query->where('school_class_id', $request->class_id)
-                    ->where('academic_session_id', $currentSession->id);
-                if ($request->filled('section_id')) {
-                    $query->where('section_id', $request->section_id);
-                }
-            })->count();
+            // Predicate-only twin — the joined scope's select list poisons COUNT.
+            $studentsCount = Student::whereOnRoster($currentSession->id)
+                ->whereHas('sessions', function ($query) use ($request, $currentSession) {
+                    $query->where('school_class_id', $request->class_id)
+                        ->where('academic_session_id', $currentSession->id);
+                    if ($request->filled('section_id')) {
+                        $query->where('section_id', $request->section_id);
+                    }
+                })->count();
         }
 
         return view('school.fees.assign-fees.index', compact('classes', 'feeGroups', 'studentsCount'));

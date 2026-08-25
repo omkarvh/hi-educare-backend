@@ -15,9 +15,17 @@ class ExamScheduleController extends Controller
 {
     public function index(Request $request)
     {
-        $exams = Exam::forSession(\App\Support\AcademicContext::effectiveId())->get();
-        $classes = SchoolClass::with('subjects')->get();
+        $exams = Exam::forSession(\App\Support\AcademicContext::effectiveId())->with('classes')->get();
+        $classes = SchoolClass::with('subjects')->orderedByLevel()->get();
         $examTypes = ExamType::all(); // Get all available exam types for the dropdown
+
+        // Once an exam declares a class scope, only those classes can be set up
+        // for it. An exam with no scope rows keeps offering every class, which is
+        // how every exam behaved before scope existed.
+        $scopedExam = $request->filled('exam_id') ? $exams->firstWhere('id', (int) $request->exam_id) : null;
+        if ($scopedExam && !$scopedExam->appliesToAllClasses()) {
+            $classes = $classes->whereIn('id', $scopedExam->classes->pluck('id'))->values();
+        }
 
         $selectedClass = null;
         $schedule = collect();
@@ -52,12 +60,33 @@ class ExamScheduleController extends Controller
             'distribution' => 'sometimes|array',
         ]);
 
+        // The filtered dropdown is UI only — re-check the scope on write, so a
+        // stale form or a hand-crafted POST cannot configure an out-of-scope class.
+        $exam = Exam::findOrFail($request->exam_id);
+        if (!$exam->appliesToClass((int) $request->class_id)) {
+            return redirect()->back()->with(
+                'error',
+                'That ' . term('class', lower: true) . ' is not in this exam\'s scope. Edit the exam and add it there first.'
+            );
+        }
+
         // Process the main exam schedule (date, time, room)
+        $incomplete = [];
+
         if ($request->has('schedule')) {
             foreach ($request->schedule as $subjectId => $details) {
-                // Save the schedule if any field is provided (not just date)
-                $hasData = !empty($details['exam_date']) || !empty($details['start_time'])
+                // exam_date / start_time / end_time are NOT NULL in the schema, so
+                // a partially-filled row (e.g. only a room) must be skipped — it
+                // used to reach the DB as NULLs and blow up with a raw SQL error.
+                // Only room_number is genuinely optional.
+                $hasAny = !empty($details['exam_date']) || !empty($details['start_time'])
                     || !empty($details['end_time']) || !empty($details['room_number']);
+                $hasData = !empty($details['exam_date']) && !empty($details['start_time'])
+                    && !empty($details['end_time']);
+
+                if ($hasAny && !$hasData) {
+                    $incomplete[] = \App\Models\Subject::find($subjectId)?->name ?? "#{$subjectId}";
+                }
 
                 if ($hasData) {
                     ExamSchedule::updateOrCreate(
@@ -117,6 +146,14 @@ class ExamScheduleController extends Controller
                     }
                 }
             }
+        }
+
+        if (!empty($incomplete)) {
+            return redirect()->back()->with(
+                'error',
+                'Saved, except: ' . implode(', ', $incomplete) . ' — a paper needs a date, a start time AND an end time. '
+                    . 'Fill all three (room is optional) and save again.'
+            );
         }
 
         return redirect()->back()->with('success', 'Exam schedule and marks distribution saved successfully!');

@@ -53,6 +53,28 @@ class AppsTool extends Model
     ];
 
     /* ------------------------------------------------------------------
+     | Mutators
+     | ----------------------------------------------------------------*/
+
+    /**
+     * Normalise the category key on write.
+     *
+     * The gallery builds its filter pills from `config('apps.categories')` keys
+     * and counts tools with `where('category', $key)`, so a category that does
+     * not match a config key exactly makes the tool unreachable by every pill
+     * AND drops it to the grey fallback styling. That is exactly how
+     * `digital_whiteboard` ended up filed as "Academic" (capital A) and invisible
+     * behind the Academic pill. Lower-casing and underscoring on write closes
+     * the casing half of that hole; the gallery's orphan pill covers the rest.
+     */
+    public function setCategoryAttribute(?string $value): void
+    {
+        $this->attributes['category'] = $value === null
+            ? null
+            : str_replace(' ', '_', strtolower(trim($value)));
+    }
+
+    /* ------------------------------------------------------------------
      | Scopes
      | ----------------------------------------------------------------*/
 
@@ -107,6 +129,11 @@ class AppsTool extends Model
 
     /**
      * Get a human-readable badge label based on status flags.
+     *
+     * Popular outranks New deliberately. It used to sit last, so a tool flagged
+     * both new and popular always rendered "New" — and since every live tool was
+     * flagged new, "Popular" could not appear anywhere in the product. Proven
+     * usage is also the stronger signal to a buyer than recency.
      */
     public function getBadge(): ?array
     {
@@ -116,11 +143,11 @@ class AppsTool extends Model
         if ($this->status === 'beta') {
             return ['label' => 'Beta', 'class' => 'badge-warning'];
         }
-        if ($this->is_new) {
-            return ['label' => 'New', 'class' => 'badge-success'];
-        }
         if ($this->is_popular) {
             return ['label' => 'Popular', 'class' => 'badge-info'];
+        }
+        if ($this->is_new) {
+            return ['label' => 'New', 'class' => 'badge-success'];
         }
 
         return null;

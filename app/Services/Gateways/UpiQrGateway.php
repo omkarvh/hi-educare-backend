@@ -60,13 +60,26 @@ class UpiQrGateway extends AbstractGateway
 
     public function verifyWebhookSignature(string $payload, string $signature): bool
     {
-        return true; // Manual verification, always true here
+        // UPI QR has no webhook and therefore no signature to check. Returning
+        // true here would mean "any unsigned POST is authentic", so refuse.
+        return false;
     }
 
+    /**
+     * A UPI QR payment lands directly in the school's own bank account — there is
+     * no API to ask whether it arrived. It can only be confirmed by a human
+     * looking at the transfer, so it can never satisfy an automated check.
+     *
+     * This previously returned true unconditionally, which let any caller credit
+     * a wallet or mark an order paid without a single rupee moving.
+     */
     public function verifyPayment(array $paymentData): bool
     {
-        // For UPI QR, payment validation is typically manual or relies on webhook
-        // Always return true or depend on payment data status if provided
-        return true;
+        return false;
+    }
+
+    public static function supportsInstantVerify(): bool
+    {
+        return false;
     }
 }

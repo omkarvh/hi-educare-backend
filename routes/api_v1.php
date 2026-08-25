@@ -66,11 +66,37 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/fcm/token', [\App\Http\Controllers\Api\V1\FcmTokenController::class, 'store']);
     Route::post('/fcm/token/remove', [\App\Http\Controllers\Api\V1\FcmTokenController::class, 'destroy']);
 
+    // --- Student–Teacher Chat (shared by staff + parent apps; the caller's
+    //     role decides which side of a thread they are). /config is NOT
+    //     module-gated so the apps can cleanly hide the chat entry point.
+    Route::prefix('chat')->group(function () {
+        Route::get('/config', [\App\Http\Controllers\Api\V1\Chat\ChatController::class, 'config']);
+
+        Route::middleware('module:chat')->group(function () {
+            Route::get('/contacts', [\App\Http\Controllers\Api\V1\Chat\ChatController::class, 'contacts']);
+            Route::get('/threads', [\App\Http\Controllers\Api\V1\Chat\ChatController::class, 'threads']);
+            Route::post('/threads', [\App\Http\Controllers\Api\V1\Chat\ChatController::class, 'storeThread']);
+            Route::get('/threads/{thread}/messages', [\App\Http\Controllers\Api\V1\Chat\ChatController::class, 'messages']);
+            Route::post('/threads/{thread}/messages', [\App\Http\Controllers\Api\V1\Chat\ChatController::class, 'storeMessage'])->middleware('throttle:60,1');
+            Route::post('/threads/{thread}/read', [\App\Http\Controllers\Api\V1\Chat\ChatController::class, 'markRead']);
+            Route::post('/messages/{message}/unsend', [\App\Http\Controllers\Api\V1\Chat\ChatController::class, 'unsend']);
+            Route::post('/messages/{message}/report', [\App\Http\Controllers\Api\V1\Chat\ChatController::class, 'report']);
+        });
+    });
+
     // --- Parent & Student App Routes ---
     // ✅ FIX: Added middleware to protect all parent/student routes
     Route::prefix('parent')->name('parent.')->middleware('role.parent')->group(function () {
         Route::get('/children', [\App\Http\Controllers\Api\V1\Parent\ChildrenController::class, 'index']);
         Route::get('/dashboard', [\App\Http\Controllers\Api\V1\Parent\DashboardController::class, 'index']);
+        // Home "Today" tab: needs-you / today / new-this-week in one call. Deliberately
+        // NOT module-gated — it aggregates across modules and drops the bands the
+        // school does not have, rather than 403-ing the whole screen.
+        Route::get('/today', [\App\Http\Controllers\Api\V1\Parent\TodayController::class, 'index']);
+
+        // Home personalisation that outlives the device (P4). Pinned shortcuts only;
+        // Recently-used stays local in the app.
+        Route::put('/preferences', [\App\Http\Controllers\Api\V1\Parent\PreferenceController::class, 'update']);
 
         // Module-gated: Homework
         Route::middleware('module:homework')->group(function () {
@@ -92,6 +118,11 @@ Route::middleware('auth:sanctum')->group(function () {
 
         // Inside the /parent prefix group
         Route::get('/exams', [App\Http\Controllers\Api\V1\Parent\ExamController::class, 'index']);
+        // Published exam datesheet (T2.2). No ordering hazard against the
+        // admit-card routes below: those need the literal `admit-card` in the
+        // second segment, these need the literal `datesheet` in the third.
+        Route::get('/exams/{exam}/datesheet', [App\Http\Controllers\Api\V1\Parent\ExamController::class, 'getDatesheet']);
+        Route::get('/exams/{exam}/datesheet/pdf', [App\Http\Controllers\Api\V1\Parent\ExamController::class, 'downloadDatesheetPdf']);
         Route::get('/exams/admit-card/{exam}', [App\Http\Controllers\Api\V1\Parent\ExamController::class, 'getAdmitCardData']);
         Route::get('/exams/admit-card/{exam}/pdf', [App\Http\Controllers\Api\V1\Parent\ExamController::class, 'downloadAdmitCardPdf']);
         Route::get('/exams/report-card/{setup}', [App\Http\Controllers\Api\V1\Parent\ExamController::class, 'showReportCard']);
@@ -103,6 +134,14 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/notices', [App\Http\Controllers\Api\V1\Parent\NoticeController::class, 'index']);
         Route::get('/notices/popup', [App\Http\Controllers\Api\V1\Parent\NoticeController::class, 'popup']);
         Route::get('/events', [App\Http\Controllers\Api\V1\Parent\EventController::class, 'index']);
+
+        // Module-gated: Surveys & Feedback (respondent side — invitation-owned, user-centric)
+        Route::middleware('module:survey')->group(function () {
+            Route::get('/surveys', [App\Http\Controllers\Api\V1\Parent\SurveyController::class, 'index']);
+            Route::get('/surveys/popup', [App\Http\Controllers\Api\V1\Parent\SurveyController::class, 'popup']);
+            Route::get('/surveys/{token}', [App\Http\Controllers\Api\V1\Parent\SurveyController::class, 'show']);
+            Route::post('/surveys/{token}/respond', [App\Http\Controllers\Api\V1\Parent\SurveyController::class, 'respond']);
+        });
 
         // In-app Notification Center (database notifications — not module-gated)
         Route::get('/notifications', [App\Http\Controllers\Api\V1\Parent\NotificationController::class, 'index']);
@@ -144,6 +183,9 @@ Route::middleware('auth:sanctum')->group(function () {
         // Module-gated: Online Exams
         Route::middleware('module:online_exam')->group(function () {
             Route::get('/online-exams', [OnlineExamController::class, 'index']);
+            // Before the /{exam} routes so the literal segment always wins.
+            Route::get('/online-exams/mastery', [OnlineExamController::class, 'mastery']);
+            Route::post('/online-exams/practise', [OnlineExamController::class, 'practise']);
             Route::get('/online-exams/start/{exam}', [OnlineExamController::class, 'startOrShowExam']);
             Route::post('/online-exams/submit/{exam}', [OnlineExamController::class, 'submitExam']);
             Route::get('/online-exams/result/{attempt}', [OnlineExamController::class, 'showResult']);
@@ -159,6 +201,24 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::middleware('module:digital_evaluation')->group(function () {
             Route::get('/osm', [\App\Http\Controllers\Api\V1\Parent\OsmController::class, 'index']);
             Route::get('/osm/{answerSheet}/pdf', [\App\Http\Controllers\Api\V1\Parent\OsmController::class, 'downloadPdf']);
+        });
+
+        // Module-gated: CCTV live view of the child's own classroom camera.
+        //
+        // Access is decided entirely by CctvAccessService — school master switch,
+        // per-camera opt-in, class match, policy consent, and permitted hours,
+        // all five. The routes carry no permission middleware because a parent
+        // holds no Spatie permissions; the service is the gate, and `/consent`
+        // must stay reachable precisely when viewing is not yet allowed.
+        // Literal-prefixed paths first, so "sessions"/"consent" can never be
+        // read as a camera id.
+        Route::middleware('module:cctv')->prefix('cctv')->group(function () {
+            Route::get('/cameras', [\App\Http\Controllers\Api\V1\Parent\CctvController::class, 'index']);
+            Route::post('/consent', [\App\Http\Controllers\Api\V1\Parent\CctvController::class, 'consent']);
+            Route::post('/sessions/{viewLogId}/heartbeat', [\App\Http\Controllers\Api\V1\Parent\CctvController::class, 'heartbeat']);
+            Route::post('/sessions/{viewLogId}/close', [\App\Http\Controllers\Api\V1\Parent\CctvController::class, 'close']);
+            Route::get('/{id}/watch', [\App\Http\Controllers\Api\V1\Parent\CctvController::class, 'watch']);
+            Route::post('/{id}/renew', [\App\Http\Controllers\Api\V1\Parent\CctvController::class, 'renew']);
         });
 
         // Module-gated: Parent–Teacher Meetings (PTM)
@@ -224,7 +284,11 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/attendance/reports/student/export-pdf', [App\Http\Controllers\Api\V1\Staff\StudentAttendanceReportController::class, 'exportPdf']);
 
         Route::get('/students', [App\Http\Controllers\Api\V1\Staff\StudentController::class, 'index']);
+        // Must precede /students/{student} so "without-photo" isn't bound as a student id.
+        Route::get('/students/without-photo', [App\Http\Controllers\Api\V1\Staff\StudentController::class, 'withoutPhoto']);
         Route::get('/students/{student}', [App\Http\Controllers\Api\V1\Staff\StudentController::class, 'show']);
+        // Photo update — two-tier permission enforced inside the controller.
+        Route::post('/students/{student}/photo', [App\Http\Controllers\Api\V1\Staff\StudentController::class, 'updatePhoto']);
         Route::get('/student-dashboard', [\App\Http\Controllers\Api\V1\Staff\StudentDashboardController::class, 'index']);
 
         Route::prefix('leave')->group(function () {
@@ -240,6 +304,14 @@ Route::middleware('auth:sanctum')->group(function () {
 
         Route::get('/notices', [App\Http\Controllers\Api\V1\Staff\NoticeController::class, 'index']);
         Route::post('/notices', [App\Http\Controllers\Api\V1\Staff\NoticeController::class, 'store']);
+
+        // Module-gated: Surveys & Feedback (respondent side — invitation-owned)
+        Route::middleware('module:survey')->group(function () {
+            Route::get('/surveys', [App\Http\Controllers\Api\V1\Staff\SurveyController::class, 'index']);
+            Route::get('/surveys/popup', [App\Http\Controllers\Api\V1\Staff\SurveyController::class, 'popup']);
+            Route::get('/surveys/{token}', [App\Http\Controllers\Api\V1\Staff\SurveyController::class, 'show']);
+            Route::post('/surveys/{token}/respond', [App\Http\Controllers\Api\V1\Staff\SurveyController::class, 'respond']);
+        });
 
         Route::get('/profile', [App\Http\Controllers\Api\V1\Staff\ProfileController::class, 'show']);
         Route::get('/hr/my-profile', [App\Http\Controllers\Api\V1\Staff\ProfileController::class, 'getDetailedProfile']);
@@ -315,6 +387,56 @@ Route::middleware('auth:sanctum')->group(function () {
                 ->middleware('permission:live_class.manage_own');
         });
 
+        // Online Exams — the teacher's side of the module. Same convention as
+        // Assessment: the module gate lives in the controller (ScopesOnlineExams)
+        // so the app gets the `module_disabled` shape it keys off, and that trait
+        // also narrows every figure to the classes the teacher is allotted.
+        //
+        // Literal segments are declared BEFORE `/{exam}` so they are not eaten
+        // by the wildcard — the same ordering rule the parent mastery route has
+        // a test for.
+        Route::prefix('online-exams')->group(function () {
+            Route::get('/dashboard', [\App\Http\Controllers\Api\V1\Staff\OnlineExamController::class, 'dashboard']);
+            Route::get('/review-queue', [\App\Http\Controllers\Api\V1\Staff\OnlineExamController::class, 'reviewQueue']);
+            Route::get('/', [\App\Http\Controllers\Api\V1\Staff\OnlineExamController::class, 'index']);
+
+            // Marking. Keyed by attempt, not by paper — a teacher works through
+            // a queue of attempts, not a paper at a time.
+            Route::get('/attempts/{attempt}/review', [\App\Http\Controllers\Api\V1\Staff\OnlineExamController::class, 'attemptReview']);
+            Route::post('/attempts/{attempt}/award', [\App\Http\Controllers\Api\V1\Staff\OnlineExamController::class, 'award'])
+                ->middleware('permission:exam.online_exam.manage');
+
+            // Authoring. Every write goes through ExamBuilderService, the same
+            // one the web builder uses — a paper built on a phone must be the
+            // same paper as one built in a browser.
+            Route::middleware('permission:exam.online_exam.settings')->group(function () {
+                Route::get('/builder/options', [\App\Http\Controllers\Api\V1\Staff\OnlineExamBuilderController::class, 'options']);
+                Route::post('/', [\App\Http\Controllers\Api\V1\Staff\OnlineExamBuilderController::class, 'store']);
+
+                Route::get('/{exam}/builder', [\App\Http\Controllers\Api\V1\Staff\OnlineExamBuilderController::class, 'show']);
+                Route::put('/{exam}/details', [\App\Http\Controllers\Api\V1\Staff\OnlineExamBuilderController::class, 'updateDetails']);
+                Route::put('/{exam}/settings', [\App\Http\Controllers\Api\V1\Staff\OnlineExamBuilderController::class, 'updateSettings']);
+
+                Route::post('/{exam}/sections', [\App\Http\Controllers\Api\V1\Staff\OnlineExamBuilderController::class, 'storeSection']);
+                Route::put('/{exam}/sections/{section}', [\App\Http\Controllers\Api\V1\Staff\OnlineExamBuilderController::class, 'updateSection']);
+                Route::delete('/{exam}/sections/{section}', [\App\Http\Controllers\Api\V1\Staff\OnlineExamBuilderController::class, 'destroySection']);
+
+                Route::get('/{exam}/question-pool', [\App\Http\Controllers\Api\V1\Staff\OnlineExamBuilderController::class, 'questionPool']);
+                Route::post('/{exam}/questions', [\App\Http\Controllers\Api\V1\Staff\OnlineExamBuilderController::class, 'attachQuestions']);
+                Route::delete('/{exam}/questions/{examQuestionId}', [\App\Http\Controllers\Api\V1\Staff\OnlineExamBuilderController::class, 'detachQuestion']);
+
+                Route::post('/{exam}/schedules', [\App\Http\Controllers\Api\V1\Staff\OnlineExamBuilderController::class, 'storeSchedule']);
+                Route::put('/{exam}/schedules/{schedule}', [\App\Http\Controllers\Api\V1\Staff\OnlineExamBuilderController::class, 'updateSchedule']);
+                Route::delete('/{exam}/schedules/{schedule}', [\App\Http\Controllers\Api\V1\Staff\OnlineExamBuilderController::class, 'destroySchedule']);
+
+                Route::post('/{exam}/publish', [\App\Http\Controllers\Api\V1\Staff\OnlineExamBuilderController::class, 'publish']);
+            });
+
+            Route::get('/{exam}', [\App\Http\Controllers\Api\V1\Staff\OnlineExamController::class, 'show']);
+            Route::get('/{exam}/results', [\App\Http\Controllers\Api\V1\Staff\OnlineExamController::class, 'results']);
+            Route::get('/{exam}/analytics', [\App\Http\Controllers\Api\V1\Staff\OnlineExamController::class, 'analytics']);
+        });
+
         // Continuous Assessment — full teacher management (mirrors web). The
         // module gate lives in the controllers (ChecksAssessmentModule) so the
         // app gets the `module_disabled` shape it keys off, like PTM/Lesson.
@@ -387,7 +509,35 @@ Route::middleware('auth:sanctum')->group(function () {
         // ✅ HR & Reports (Actionable Analytics)
         Route::get('/self-attendance/status', [\App\Http\Controllers\Api\V1\Staff\SelfAttendanceController::class, 'status']);
         Route::post('/self-attendance/punch', [\App\Http\Controllers\Api\V1\Staff\SelfAttendanceController::class, 'punch']);
-        
+
+        // ✅ QR / Barcode Attendance scanner ("Plan B"). Middleware only gates "may
+        // this user scan at all"; the scope of a punch (whole-school vs own sections,
+        // student vs staff, self-mark block, geofence) is enforced inside the
+        // controller/coordinator — see docs/qr-attendance-staff-app-scanner-plan.md §4A.
+        Route::middleware('module:qr_attendance')->prefix('qr-attendance')->group(function () {
+            Route::get('/config', [\App\Http\Controllers\Api\V1\Staff\QrAttendanceController::class, 'config'])
+                ->middleware('permission:qr_attendance.view|qr_attendance.mark|qr_attendance.mark.own');
+            Route::post('/resolve', [\App\Http\Controllers\Api\V1\Staff\QrAttendanceController::class, 'resolve'])
+                ->middleware('permission:qr_attendance.view|qr_attendance.mark|qr_attendance.mark.own', 'throttle:120,1');
+            Route::post('/punch', [\App\Http\Controllers\Api\V1\Staff\QrAttendanceController::class, 'punch'])
+                ->middleware('permission:qr_attendance.mark|qr_attendance.mark.own', 'throttle:120,1');
+        });
+
+        // ✅ Gate Pass verification — the guard's phone as a gate terminal. Shares
+        // GatePassVerificationService with the web terminal so the allow/deny rules live
+        // in one place. The client replays only the raw scanned code; the decision is
+        // always re-derived server-side. See docs/gate-pass-module-plan.md P3.
+        Route::middleware('module:front_office')->prefix('gate-pass')->group(function () {
+            Route::get('/config', [\App\Http\Controllers\Api\V1\Staff\GatePassController::class, 'config'])
+                ->middleware('permission:frontoffice.gatepass.verify|frontoffice.gatepass.view');
+            Route::get('/out-now', [\App\Http\Controllers\Api\V1\Staff\GatePassController::class, 'outNow'])
+                ->middleware('permission:frontoffice.gatepass.verify|frontoffice.gatepass.view');
+            Route::post('/verify', [\App\Http\Controllers\Api\V1\Staff\GatePassController::class, 'verify'])
+                ->middleware('permission:frontoffice.gatepass.verify', 'throttle:120,1');
+            Route::post('/commit', [\App\Http\Controllers\Api\V1\Staff\GatePassController::class, 'commit'])
+                ->middleware('permission:frontoffice.gatepass.verify', 'throttle:120,1');
+        });
+
         Route::get('/hr/staff-list', [\App\Http\Controllers\Api\V1\Staff\StaffController::class, 'index']);
         Route::get('/hr/dashboard', [\App\Http\Controllers\Api\V1\Staff\HrDashboardController::class, 'index']);
         Route::get('/hr/staff-list/{staff}', [\App\Http\Controllers\Api\V1\Staff\StaffController::class, 'show']);
@@ -446,6 +596,11 @@ Route::middleware('auth:sanctum')->group(function () {
 
 use App\Http\Controllers\Api\V1\Driver\DriverAuthController;
 use App\Http\Controllers\Api\V1\Driver\DriverTrackingController;
+use App\Http\Controllers\Api\V1\Driver\DriverManifestController;
+use App\Http\Controllers\Api\V1\Driver\DriverAdherenceController;
+use App\Http\Controllers\Api\V1\Driver\DriverIncidentController;
+use App\Http\Controllers\Api\V1\Driver\DriverRouteController;
+use App\Http\Controllers\Api\V1\Driver\DriverTripHistoryController;
 
 // ... existing routes ...
 
@@ -457,17 +612,79 @@ use App\Http\Controllers\Api\V1\Driver\DriverTrackingController;
 
 Route::prefix('driver')->name('driver.')->group(function () {
 
-    // 1. Driver Login
+    // 1. Driver Login. Accepts BOTH the new {login_code, pin} shape and the
+    //    legacy {school_email, vehicle_number, password} one — see
+    //    DriverAuthController::login().
     Route::post('/login', [DriverAuthController::class, 'login'])->middleware('throttle:auth-login');
+
+    // 1a. First-run setup by scanning the QR the school office displays.
+    Route::post('/enrol', [DriverAuthController::class, 'enrol'])->middleware('throttle:auth-login');
 
     // 1b. Demo one-tap login (hard-gated on demo_mode; 404 otherwise)
     Route::post('/demo-login', [DriverAuthController::class, 'demoLogin'])->middleware('throttle:auth-login');
 
+    // 1c. Authenticated driver session (Sanctum). `role.driver` is what stops a
+    //     parent or staff token from reaching these.
+    Route::middleware(['auth:sanctum', 'role.driver'])->group(function () {
+        Route::get('/me', [DriverAuthController::class, 'me']);
+        Route::post('/logout', [DriverAuthController::class, 'logout']);
+        Route::post('/pin', [DriverAuthController::class, 'changePin']);
+        Route::post('/device', [DriverAuthController::class, 'registerDevice']);
+
+        // Today's runs — the list the app's home screen is built from.
+        Route::get('/today', [DriverTrackingController::class, 'today']);
+    });
+
     // 2. Trip Management (Start/Stop)
-    Route::post('/trip-status', [DriverTrackingController::class, 'toggleTrip']);
+    Route::post('/trip-status', [DriverTrackingController::class, 'toggleTrip'])
+        ->middleware('throttle:driver-control');
 
     // 3. Location Sync
-    Route::post('/location', [DriverTrackingController::class, 'updateLocation']);
+    // Higher ceiling than the control endpoints: the app pings every ~10s while
+    // moving, and a queued offline burst flushes several pings back-to-back.
+    Route::post('/location', [DriverTrackingController::class, 'updateLocation'])
+        ->middleware('throttle:driver-ping');
+
+    // 3b. Batch flush for the app's offline outbox. One request carries up to
+    //     200 buffered pings, each with its own recorded time.
+    Route::post('/location/batch', [DriverTrackingController::class, 'updateLocationBatch'])
+        ->middleware('throttle:driver-control');
+
+    // 4. Manifest & boarding (authenticated drivers only — a manifest exposes
+    //    student names, photos and guardian numbers).
+    Route::middleware(['auth:sanctum', 'role.driver'])->group(function () {
+        Route::get('/trips/{trip}/manifest', [DriverManifestController::class, 'show']);
+        Route::post('/trips/{trip}/students/{student}/status', [DriverManifestController::class, 'markStudent']);
+        Route::post('/trips/{trip}/students/bulk', [DriverManifestController::class, 'markBulk']);
+        Route::post('/trips/{trip}/students/{student}/call', [DriverManifestController::class, 'logCall']);
+
+        // 5. Adherence (§7). `upcoming` is fetched a week ahead so the app can
+        //    register real OS alarms that still ring with no signal.
+        Route::get('/schedules/upcoming', [DriverAdherenceController::class, 'upcoming']);
+        Route::post('/schedules/{schedule}/decline', [DriverAdherenceController::class, 'decline']);
+        Route::post('/heartbeat', [DriverAdherenceController::class, 'heartbeat']);
+        Route::post('/adherence-events', [DriverAdherenceController::class, 'report']);
+
+        // 6. SOS & incidents. Not nested under a trip on purpose — the most
+        //    urgent report (the bus will not start) happens when no trip is
+        //    open, and a /trips/{id}/ URL would make that unreportable.
+        //
+        //    On `driver-control` rather than a tighter limiter: an SOS the app
+        //    retries from a dead zone must not be the request that gets
+        //    throttled.
+        Route::post('/incidents', [DriverIncidentController::class, 'store'])
+            ->middleware('throttle:driver-control');
+        Route::get('/incidents', [DriverIncidentController::class, 'index']);
+
+        // 7. The driver's own duty record. Scoped to the DRIVER, not the bus,
+        //    so a relief driver sees only the runs they actually drove.
+        Route::get('/trips/history', [DriverTripHistoryController::class, 'index']);
+
+        // 8. The stop list, readable BEFORE a trip starts — which is exactly
+        //    when a new or relief driver needs it. Counts only, never names:
+        //    this is browsable with no trip open.
+        Route::get('/route', [DriverRouteController::class, 'show']);
+    });
 });
 
 use App\Http\Controllers\Api\V1\Agent\AgentApiController;
@@ -499,7 +716,9 @@ Route::prefix('agent')->name('agent.')->group(function () {
 });
 
 // == PUBLIC BIOMETRIC DEVICE WEBHOOK (Token auth handled inside controller) ==
+// Throttled to blunt punch-flood / log-table DoS from a spoofed/looping device.
 use App\Http\Controllers\Api\V1\Biometric\BiometricWebhookController;
-Route::post('/biometric/push-log', [BiometricWebhookController::class, 'pushLog']);
+Route::post('/biometric/push-log', [BiometricWebhookController::class, 'pushLog'])
+    ->middleware('throttle:120,1');
 
 

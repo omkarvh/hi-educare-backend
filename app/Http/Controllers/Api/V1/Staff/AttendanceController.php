@@ -47,7 +47,10 @@ class AttendanceController extends Controller
             ->where('school_id', $user->school_id)
             ->firstOrFail();
 
-        $students = Student::where('status', 'active')
+        // Roster — same rule as the web attendance screen. `status = active` alone
+        // already excluded leavers (recordExit() moves the person and the enrolment
+        // together), but whereOnRoster() also survives the two drifting apart.
+        $students = Student::whereOnRoster($currentSession->id)
             ->whereHas('sessions', function ($query) use ($section, $currentSession) {
             $query->where('section_id', $section->id)
                 ->where('school_class_id', $section->school_class_id)
@@ -92,9 +95,20 @@ class AttendanceController extends Controller
 
         $date = Carbon::parse($request->date)->format('Y-m-d');
 
-        // VALIDATION FIX: Ensure all submitted student IDs actually belong to this section
+        // VALIDATION FIX: Ensure all submitted student IDs actually belong to this section.
+        //
+        // Must match the roster the GET above served, or the guard is theatre. Section
+        // ids outlive the year they were made in, so without the session predicate this
+        // accepted a student id from ANY cohort that ever sat in this section; without
+        // the roster predicate it accepted children whose exit is already recorded.
+        $currentSession = AcademicSession::where('school_id', $schoolId)
+            ->where('is_current', true)
+            ->firstOrFail();
+
         $validStudentIds = Student::where('school_id', $schoolId)
+            ->whereOnRoster($currentSession->id)
             ->whereHas('sessions', fn($q) => $q
+                ->where('academic_session_id', $currentSession->id)
                 ->where('school_class_id', $classId)
                 ->where('section_id', $request->section_id)
             )->pluck('id')->toArray();

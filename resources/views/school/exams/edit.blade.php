@@ -14,6 +14,7 @@
                     <div class="form-group col-md-6"><label>End Date <span class="text-danger">*</span></label><input type="date" name="end_date" class="form-control" value="{{ optional($exam->end_date)->format('Y-m-d') }}" required></div>
                 </div>
                 <div class="form-group"><label>Description</label><textarea name="description" class="form-control" rows="3">{{ $exam->description }}</textarea></div>
+                @include('school.exams._class_scope')
             </div>
             <div class="card-footer"><button type="submit" class="btn btn-primary">Update Exam</button></div>
         </form>

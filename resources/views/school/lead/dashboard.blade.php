@@ -73,4 +73,11 @@
             </div>
         </div>
     </div>
+
+    {{-- The whole journey at a glance, with live counts per phase. --}}
+    <div class="row">
+        <div class="col-12 mb-3">
+            @include('school.lead.partials.flow-diagram')
+        </div>
+    </div>
 @stop

@@ -10,6 +10,7 @@ use App\Models\SchoolClass;
 use App\Models\Section;
 use App\Models\Student;
 use App\Services\MarkSheetService;
+use App\Services\Pdf\PdfRenderer;
 use App\Support\AcademicContext;
 use App\Traits\HandlesPdfAssets;
 use Illuminate\Http\RedirectResponse;
@@ -17,7 +18,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Barryvdh\DomPDF\Facade\Pdf;
-use Spatie\Browsershot\Browsershot;
 
 /**
  * Handles the generation of student marksheets and report cards.
@@ -47,12 +47,16 @@ class MarkSheetController extends Controller
     public function index(Request $request)
     {
         $reportCardSetups = ReportCardSetup::all();
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         $students = collect();
         $sections = collect();
         $selectedSetupId = $request->input('report_card_setup_id');
         $selectedClassId = $request->input('class_id');
         $selectedSectionId = $request->input('section_id');
+
+        // Default to the full register so a promoted class's marksheets can still
+        // be generated; 'active' narrows to currently-studying pupils only.
+        $enrollmentScope = $request->input('enrollment_scope') === 'active' ? 'active' : 'register';
 
         if ($selectedClassId) {
             $sections = Section::where('school_class_id', $selectedClassId)->get();
@@ -68,7 +72,11 @@ class MarkSheetController extends Controller
                 // been promoted out of the year it belongs to.
                 $enr = Student::ENROLLMENT_ALIAS;
 
+                // ...minus anyone whose exit is recorded. A TC'd child is off every
+                // screen; Cancel Exit on the TC & Exit register is the one way back.
                 $students = Student::onRegister($currentSession->id)
+                    ->withoutExited()
+                    ->when($enrollmentScope === 'active', fn ($q) => $q->currentlyStudyingOnly())
                     ->where("{$enr}.school_class_id", $selectedClassId)
                     ->where("{$enr}.section_id", $selectedSectionId)
                     ->orderByRaw('CAST(students.roll_no AS UNSIGNED) ASC')
@@ -76,8 +84,8 @@ class MarkSheetController extends Controller
             }
         }
 
-        // Check if Node is installed for Browsershot
-        $hasNode = $this->isNodeInstalled();
+        // Gates the background bulk-download option in the view.
+        $hasPdfEngine = $this->pdfEngineAvailable();
 
         return view('school.exams.marksheet.index', compact(
             'reportCardSetups',
@@ -87,27 +95,22 @@ class MarkSheetController extends Controller
             'selectedSetupId',
             'selectedClassId',
             'selectedSectionId',
-            'hasNode'
+            'enrollmentScope',
+            'hasPdfEngine'
         ));
     }
 
     /**
-     * Helper to determine if Node.js is available for Browsershot
+     * Is the browser-backed PDF engine usable for the background bulk download?
+     *
+     * This used to shell out for `node -v`, which stopped being the right
+     * question once the renderer started driving Chrome from PHP: a server with
+     * no Node at all now renders fine, and gating on Node would hide the
+     * recommended option from exactly those servers.
      */
-    private function isNodeInstalled(): bool
+    private function pdfEngineAvailable(): bool
     {
-        $nodePath = config('browsershot.node_path');
-
-        // First check if the explicitly defined path exists
-        if (!empty($nodePath) && file_exists($nodePath)) {
-            return true;
-        }
-
-        // Fallback: check if node is in the system PATH
-        $process = \Symfony\Component\Process\Process::fromShellCommandline('node -v');
-        $process->run();
-
-        return $process->isSuccessful();
+        return app(PdfRenderer::class)->available();
     }
 
     /**
@@ -150,11 +153,15 @@ class MarkSheetController extends Controller
             ]);
         }
 
-        // Check if Node is installed for PDF generation button
-        $hasNode = $this->isNodeInstalled();
+        // Office-only heads-up when this student has been promoted / passed out of
+        // the class being printed. Shown on the preview screen and hidden on print,
+        // so the official document itself stays clean (after a year-end rollover
+        // every pupil is 'promoted' — stamping that on the sheet would be noise).
+        $session = $this->workingSession();
+        $enrollmentLabel = $session ? $student->enrollmentStatusFor($session->id) : null;
 
         // Pass student and setup to the view for the download button
-        return view('school.exams.marksheet.show', compact('content', 'student', 'setup', 'hasNode'));
+        return view('school.exams.marksheet.show', compact('content', 'student', 'setup', 'enrollmentLabel'));
     }
 
 
@@ -175,7 +182,7 @@ class MarkSheetController extends Controller
             // Convert image URLs to base64 data URIs for reliable PDF rendering
             $content = $this->convertImagesToBase64($content);
 
-            // Wrap content with proper HTML structure for Browsershot/DomPDF
+            // Wrap content with proper HTML structure for the PDF engine / DomPDF
             $pdfHtml = '<!DOCTYPE html><html><head><meta charset="UTF-8">
             <style>
                 * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
@@ -194,29 +201,29 @@ class MarkSheetController extends Controller
             $studentName = preg_replace('/_+/', '_', $studentName);
             $filename = $className . '-' . $studentName . '-' . $student->admission_no . '.pdf';
 
-            // 1. Try Spatie Browsershot (Puppeteer)
+            // 1. Try the Chrome-backed renderer
             try {
-                $pdfRenderer = Browsershot::html($pdfHtml);
-                $this->configureBrowsershot($pdfRenderer);
-                $pdfRenderer->margins(8, 8, 8, 8)->scale(0.95);
-
-                if (($setup->orientation ?? 'portrait') === 'landscape') {
-                    $pdfRenderer->landscape();
-                }
-
-                $pdf = $pdfRenderer->pdf();
+                $pdf = app(PdfRenderer::class)->pdf($pdfHtml, [
+                    'margins'   => 8,
+                    'scale'     => 0.95,
+                    'landscape' => ($setup->orientation ?? 'portrait') === 'landscape',
+                ]);
 
                 return response($pdf)
                     ->header('Content-Type', 'application/pdf')
-                    ->header('Content-Disposition', 'inline; filename="' . $filename . '"');
-            } catch (\Exception $browsershotException) {
-                Log::warning('Browsershot PDF generation failed for Marksheet. Falling back to DomPDF. Error: ' . $browsershotException->getMessage());
+                    ->header('Content-Disposition', 'inline; filename="' . $filename . '"')
+                    // Which engine actually produced this file. The DomPDF
+                    // fallback is silent by design, so without this header a
+                    // degraded receipt is indistinguishable from a good one.
+                    ->header('X-Pdf-Engine', app(PdfRenderer::class)->name());
+            } catch (\Throwable $renderException) {
+                Log::warning('Chrome PDF generation failed for Marksheet. Falling back to DomPDF. Error: ' . $renderException->getMessage());
 
                 // 2. Fallback to Barryvdh DomPDF
                 $dompdf = Pdf::loadHTML($pdfHtml)
                     ->setPaper('a4', ($setup->orientation ?? 'portrait') === 'landscape' ? 'landscape' : 'portrait');
 
-                return $dompdf->download($filename);
+                return $dompdf->download($filename, ['X-Pdf-Engine' => 'dompdf-fallback']);
             }
 
         } catch (\Exception $e) {
@@ -327,9 +334,14 @@ class MarkSheetController extends Controller
         }
 
         // Everyone on that class's register for the session being viewed — see index().
+        // Honour the same Show filter the selection screen used, so the batch matches
+        // the on-screen list (default = full register incl. promoted).
+        $activeOnly = $request->input('enrollment_scope') === 'active';
         $enr = Student::ENROLLMENT_ALIAS;
 
         $students = Student::onRegister($currentSession->id)
+            ->withoutExited()
+            ->when($activeOnly, fn ($q) => $q->currentlyStudyingOnly())
             ->where("{$enr}.school_class_id", $request->class_id)
             ->where("{$enr}.section_id", $request->section_id)
             ->orderByRaw('CAST(students.roll_no AS UNSIGNED) ASC')
@@ -359,7 +371,7 @@ class MarkSheetController extends Controller
             </style></head><body>';
 
             foreach ($students as $student) {
-                $content = $markSheetService->generate($setup, $student);
+                $content = $markSheetService->generate($setup, $student, $currentSession->id);
                 $content = $this->convertImagesToBase64($content);
                 $content = $this->processPdfContent($content);
                 $combinedHtml .= '<div class="page-break">' . $content . '</div>';
@@ -384,7 +396,7 @@ class MarkSheetController extends Controller
      * POST /school/marksheet/bulk-download-queued
      *
      * Non-blocking bulk download: dispatches a background job that:
-     *   1. Generates each student's marksheet via Browsershot
+     *   1. Generates each student's marksheet via the browser engine
      *   2. Merges all PDFs into one file in storage
      *   3. Sends a notification to the current user with a download link
      *
@@ -408,6 +420,10 @@ class MarkSheetController extends Controller
             return back()->with('error', 'No active academic session found.');
         }
 
+        // Carry the same Show filter the selection screen used so the batch matches
+        // the on-screen list (default = full register incl. promoted).
+        $activeOnly = $request->input('enrollment_scope') === 'active';
+
         // Hand the job the session the user is actually looking at. It runs on the
         // queue, outside the request, where the pin is invisible.
         GenerateBulkMarksheetJob::dispatch(
@@ -416,6 +432,7 @@ class MarkSheetController extends Controller
             (int) $validated['section_id'],
             Auth::id(),
             $session->id,
+            $activeOnly,
         );
 
         return back()->with(

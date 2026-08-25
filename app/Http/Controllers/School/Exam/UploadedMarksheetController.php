@@ -36,7 +36,7 @@
 
         public function create()
         {
-            $classes = SchoolClass::all();
+            $classes = SchoolClass::orderedByLevel()->get();
             $exams = Exam::forSession(\App\Support\AcademicContext::effectiveId())->get();
             return view('school.exams.marksheet.upload', compact('classes', 'exams'));
         }

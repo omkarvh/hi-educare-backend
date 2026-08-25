@@ -167,6 +167,7 @@ class SettingController extends Controller
             'biometric_punch_in_end' => 'nullable|date_format:H:i',
             'biometric_punch_out_start' => 'nullable|date_format:H:i',
             'biometric_punch_out_end' => 'nullable|date_format:H:i',
+            'biometric_punch_mode' => ['nullable', Rule::in(['device', 'window', 'auto'])],
             'school_start_time' => 'nullable|date_format:H:i',
             'late_grace_minutes' => 'nullable|integer|min:0|max:120',
 
@@ -426,6 +427,7 @@ class SettingController extends Controller
             'biometric_punch_in_end'   => 'nullable|date_format:H:i',
             'biometric_punch_out_start'=> 'nullable|date_format:H:i',
             'biometric_punch_out_end'  => 'nullable|date_format:H:i',
+            'biometric_punch_mode'     => ['nullable', Rule::in(['device', 'window', 'auto'])],
             'school_start_time'        => 'nullable|date_format:H:i',
             'late_grace_minutes'       => 'nullable|integer|min:0|max:120',
         ]);
@@ -435,6 +437,52 @@ class SettingController extends Controller
         $school->update($data);
 
         return $this->panelResponse($request, 'Attendance settings updated successfully!');
+    }
+
+    /**
+     * Gate & Exits panel. Unlike its neighbours this writes to `gate_pass_settings`
+     * rather than to `schools`, so it goes through GatePassDefaultsService — which
+     * creates the row on first save for a school that has never opened the module.
+     */
+    public function updateGatePass(Request $request): \Illuminate\Http\RedirectResponse|\Illuminate\Http\JsonResponse
+    {
+        $data = $request->validate([
+            'allowed_gates' => 'nullable|string|max:2000',
+            'absent_before_time' => 'nullable|date_format:H:i',
+            'half_day_cutoff_time' => 'nullable|date_format:H:i',
+            'pass_validity_minutes' => 'nullable|integer|min:5|max:720',
+            'parent_consent_mode' => ['nullable', Rule::in(array_keys(\App\Models\GatePassSetting::CONSENT_MODES))],
+        ]);
+
+        // One gate per line; blank lines dropped. An empty list falls back to the
+        // model's single "Main Gate" default rather than leaving the terminal with none.
+        $gates = collect(preg_split('/\r\n|\r|\n/', (string) ($data['allowed_gates'] ?? '')))
+            ->map(fn ($g) => trim($g))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        $settings = app(\App\Services\GatePass\GatePassDefaultsService::class)
+            ->settingsFor((int) Auth::user()->school_id);
+
+        $settings->update([
+            'allowed_gates' => $gates ?: null,
+            'absent_before_time' => $data['absent_before_time'] ?? $settings->absent_before_time,
+            'half_day_cutoff_time' => $data['half_day_cutoff_time'] ?? $settings->half_day_cutoff_time,
+            'pass_validity_minutes' => $data['pass_validity_minutes'] ?? $settings->pass_validity_minutes,
+            'parent_consent_mode' => $data['parent_consent_mode'] ?? $settings->parent_consent_mode,
+            'require_approval_student' => $request->has('require_approval_student'),
+            'require_approval_staff' => $request->has('require_approval_staff'),
+            'require_escort_photo' => $request->has('require_escort_photo'),
+            'require_escort_id' => $request->has('require_escort_id'),
+            'enable_qr_verify' => $request->has('enable_qr_verify'),
+            'enable_staff_passes' => $request->has('enable_staff_passes'),
+            'notify_parent_on_approve' => $request->has('notify_parent_on_approve'),
+            'notify_parent_on_exit' => $request->has('notify_parent_on_exit'),
+        ]);
+
+        return $this->panelResponse($request, 'Gate settings updated successfully!');
     }
 
     /** Security panel (login OTP, maintenance mode). */

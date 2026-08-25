@@ -19,6 +19,12 @@ class HomeworkController extends Controller
         $query = Homework::where('school_id', $user->school_id)
             ->when($this->currentSessionWindow(), fn ($q, $window) => $q->whereBetween('due_date', $window))
             ->with(['subject:id,name', 'schoolClass:id,name', 'section:id,name'])
+            // Submission progress for the list cards: how many students have
+            // submitted, and of those how many are graded.
+            ->withCount([
+                'submissions',
+                'submissions as evaluated_count' => fn ($q) => $q->whereNotNull('evaluated_at'),
+            ])
             ->latest('due_date');
 
         if ($staff = $user->staff) {
@@ -29,7 +35,28 @@ class HomeworkController extends Controller
             });
         }
 
-        return $query->paginate(20);
+        $homeworks = $query->paginate(20);
+
+        // Attach the section's student total (the "/ N" denominator) — computed
+        // once per unique class+section so a page of 20 costs a handful of
+        // counts, not 20. Mirrors the web panel's students_count logic.
+        $sessionId = $this->currentSessionId();
+        $studentCounts = [];
+        foreach ($homeworks->getCollection() as $hw) {
+            $key = $hw->school_class_id . '-' . $hw->section_id;
+            if (!array_key_exists($key, $studentCounts)) {
+                $studentCounts[$key] = \App\Models\Student::whereOnRoster($sessionId)->whereHas('sessions', function ($q) use ($hw, $sessionId) {
+                    $q->where('school_class_id', $hw->school_class_id)
+                      ->where('section_id', $hw->section_id);
+                    if ($sessionId) {
+                        $q->where('academic_session_id', $sessionId);
+                    }
+                })->count();
+            }
+            $hw->setAttribute('students_count', $studentCounts[$key]);
+        }
+
+        return $homeworks;
     }
 
     private function authorizeHomeworkAccess(Request $request, Homework $homework): void

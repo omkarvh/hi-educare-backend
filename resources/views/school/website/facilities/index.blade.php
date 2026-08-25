@@ -4,11 +4,11 @@
 @section('content_header')
     <div class="swb-page-head d-flex justify-content-between align-items-center">
         <div><h1><i class="fas fa-building mr-2" style="color:var(--tpl-primary)"></i> Facilities</h1><p>Feature cards shown in Facilities / Features sections.</p></div>
-        <a href="{{ route('school.website.dashboard') }}" class="btn swb-btn-ghost"><i class="fas fa-arrow-left"></i> Dashboard</a>
     </div>
 @stop
 
 @section('content')
+@include('school.website._tabs', ['activeTab' => 'facilities'])
 @include('school.website._flash')
 
 <div class="row">

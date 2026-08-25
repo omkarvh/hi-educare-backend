@@ -38,7 +38,7 @@ class LeadBoardController extends Controller
 
         // Quick-create modal data.
         $sources = LeadSource::where('is_active', true)->orderBy('sort_order')->orderBy('name')->get();
-        $classes = SchoolClass::orderBy('name')->get();
+        $classes = SchoolClass::orderedByLevel()->get();
         $staff = Staff::with('user')->get();
 
         return view('school.lead.board', compact('stages', 'byStage', 'entryStageId', 'sources', 'classes', 'staff'));

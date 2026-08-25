@@ -37,9 +37,9 @@
     </div>
     <div class="col-lg-3 col-6">
         <div class="small-box bg-warning">
-            <div class="inner"><h3>{{ $stats['total_papers'] }}</h3><p>Draft Papers</p></div>
+            <div class="inner"><h3>{{ $stats['draft_papers'] }}</h3><p>Draft Papers</p></div>
             <div class="icon"><i class="fas fa-edit"></i></div>
-            <a href="{{ route('school.apps.qpg.papers.create') }}" class="small-box-footer">Create New <i class="fas fa-arrow-circle-right"></i></a>
+            <a href="{{ route('school.apps.qpg.papers.index') }}" class="small-box-footer">View &amp; edit drafts <i class="fas fa-arrow-circle-right"></i></a>
         </div>
     </div>
     <div class="col-lg-3 col-6">
@@ -75,14 +75,24 @@
                     <div class="p-3 text-muted text-center"><i class="fas fa-inbox mr-1"></i> No papers created yet.</div>
                 @else
                     <table class="table table-sm table-striped mb-0">
-                        <thead><tr><th>Title</th><th>Class</th><th>Subject</th><th>Status</th></tr></thead>
+                        <thead><tr><th>Title</th><th>Class</th><th>Subject</th><th>Status</th><th class="text-right">Action</th></tr></thead>
                         <tbody>
                         @foreach($recentPapers as $p)
                             <tr>
-                                <td><a href="{{ route('school.apps.qpg.papers.show', $p) }}">{{ Str::limit($p->title, 30) }}</a></td>
+                                <td>
+                                    {{-- A draft opens in the editor; a generated paper opens its preview. --}}
+                                    <a href="{{ $p->isGenerated() ? route('school.apps.qpg.papers.show', $p) : route('school.apps.qpg.papers.edit', $p) }}">{{ Str::limit($p->title, 28) }}</a>
+                                </td>
                                 <td>{{ $p->schoolClass?->name ?? '-' }}</td>
                                 <td>{{ $p->subject?->name ?? '-' }}</td>
                                 <td>@if($p->isGenerated())<span class="badge badge-success">Generated</span>@else<span class="badge badge-warning">Draft</span>@endif</td>
+                                <td class="text-right text-nowrap">
+                                    {{-- Every paper is editable — a generated one can be tweaked and re-generated. --}}
+                                    <a href="{{ route('school.apps.qpg.papers.edit', $p) }}" class="btn btn-xs btn-warning" title="Edit"><i class="fas fa-edit"></i></a>
+                                    @if($p->isGenerated())
+                                        <a href="{{ route('school.apps.qpg.papers.show', $p) }}" class="btn btn-xs btn-info" title="View / download"><i class="fas fa-eye"></i></a>
+                                    @endif
+                                </td>
                             </tr>
                         @endforeach
                         </tbody>

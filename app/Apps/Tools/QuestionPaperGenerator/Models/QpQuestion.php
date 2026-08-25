@@ -49,6 +49,8 @@ class QpQuestion extends Model
         'image_path',
         'is_active',
         'created_by',
+        'source_question_bank_id',
+        'answer_key_text',
     ];
 
     /** @var array<string, string> */
@@ -127,5 +129,38 @@ class QpQuestion extends Model
     public function getCorrectOptions(): \Illuminate\Support\Collection
     {
         return $this->options->where('is_correct', true);
+    }
+
+    /**
+     * The English question text ready to drop into a PDF template.
+     *
+     * Questions typed in QPG (or imported from Excel) are plain text and want
+     * their line breaks preserved + special chars escaped. Questions copied from
+     * the Online Exam bank are Summernote HTML (formatting, inline images) and
+     * must render as-is. This picks the right treatment per question.
+     *
+     * PDF-only: rendered through DomPDF, which does not execute scripts. Do NOT
+     * echo this raw into a browser view — the on-screen preview strip_tags()s
+     * instead.
+     */
+    public function renderedTextEn(): string
+    {
+        return self::renderRich($this->question_text_en);
+    }
+
+    /** @see renderedTextEn() — shared plain-vs-HTML decision. */
+    public static function renderRich(?string $text): string
+    {
+        $text = (string) $text;
+
+        if ($text === '') {
+            return '';
+        }
+
+        // Contains a tag → treat as rich HTML from an editor; otherwise plain
+        // text that needs escaping and its newlines turned into <br>.
+        return preg_match('/<[a-z!\/][\s\S]*>/i', $text) === 1
+            ? $text
+            : nl2br(e($text));
     }
 }

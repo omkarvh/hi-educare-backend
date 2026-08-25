@@ -162,14 +162,22 @@ return [
             'icon' => 'fas fa-file-alt',
             'keys' => [
                 'LOG_CHANNEL' => [
-                    'label' => 'Channel', 'type' => 'select', 'options' => ['stack', 'daily', 'single'],
-                    'rules' => 'nullable|in:stack,daily,single',
+                    // "none" = logging fully OFF (config/logging.php). It is NOT
+                    // called "null" on purpose — env() turns the string "null"
+                    // into PHP null and the app then dies with "Log [] is not
+                    // defined." on every request.
+                    'label' => 'Channel', 'type' => 'select', 'options' => ['stack', 'daily', 'single', 'none'],
+                    'rules' => 'nullable|in:stack,daily,single,none',
+                    'help' => '"stack" is the normal setting. "none" switches logging OFF completely — '
+                        . 'no log files, and the Log Explorer, error digest and any later debugging go blind. '
+                        . 'To just cut noise, leave this on "stack" and raise the Level below instead.',
                 ],
                 'LOG_LEVEL' => [
                     'label' => 'Level', 'type' => 'select',
-                    'options' => ['debug', 'info', 'notice', 'warning', 'error', 'critical'],
+                    'options' => ['debug', 'info', 'notice', 'warning', 'error', 'critical', 'emergency'],
                     'rules' => 'nullable|string|max:16',
-                    'help' => 'Use "warning" in production to cut log noise.',
+                    'help' => 'Use "warning" in production to cut log noise, or "error" for errors only. '
+                        . '"emergency" is near-silent while still keeping fatal problems on record.',
                 ],
                 'LOG_DAILY_DAYS' => ['label' => 'Retention (days)', 'type' => 'int', 'rules' => 'nullable|integer|min:1|max:365'],
             ],

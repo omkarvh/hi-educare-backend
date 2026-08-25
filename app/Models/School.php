@@ -60,10 +60,15 @@ class School extends Model implements Auditable
         'currency_symbol',
         'currency_code',
         'timezone',
+        // CCTV module — school-wide master switch for parent live-view and
+        // whether each parent must acknowledge the policy first.
+        'cctv_parent_view_enabled',
+        'cctv_parent_consent_required',
         'attendance_method',
         'online_fee_payment_enabled',
         'fee_receipt_template_id',
         'mobile_fee_receipt_template_id',
+        'admit_card_template_id',
         'country_code',
         'zk_device_ip',
         'zk_device_port',
@@ -84,6 +89,9 @@ class School extends Model implements Auditable
         'dashboard_style',
         'admission_fee_enabled',
         'admission_fee_amount',
+        // Lead Management: carry a paid admission fee into the student's ledger
+        // on conversion (opt-in, default off).
+        'lead_post_admission_fee',
         'admission_qr_code',
         'latitude',
         'longitude',
@@ -96,6 +104,7 @@ class School extends Model implements Auditable
         'api_key', // <--- Added API Key
         'disabled_modules',
         'restricted_modules',
+        'parent_hidden_features',
         'timetable_max_periods_per_day',
         'timetable_max_consecutive_periods',
         'maintenance_mode',
@@ -116,6 +125,7 @@ class School extends Model implements Auditable
         'biometric_punch_in_end',
         'biometric_punch_out_start',
         'biometric_punch_out_end',
+        'biometric_punch_mode',
         'school_start_time',
         'late_grace_minutes',
         'inventory_tax_name',
@@ -153,6 +163,8 @@ class School extends Model implements Auditable
      */
     protected $casts = [
         'subscription_ends_at' => 'date',
+        'cctv_parent_view_enabled' => 'boolean',
+        'cctv_parent_consent_required' => 'boolean',
         'sms_notifications_enabled' => 'boolean',
         'mail_notifications_enabled' => 'boolean',
         'sms_enabled' => 'boolean',
@@ -164,6 +176,7 @@ class School extends Model implements Auditable
         'fcm_enabled' => 'boolean',
         'disabled_modules' => 'array',
         'restricted_modules' => 'array',
+        'parent_hidden_features' => 'array',
         'maintenance_mode' => 'boolean',
         'mail_enabled' => 'boolean',
         'mail_config' => 'array',
@@ -174,6 +187,7 @@ class School extends Model implements Auditable
         'onboarding_completed_at' => 'datetime',
         'onboarding_dismissed_at' => 'datetime',
         'fee_receipt_config' => 'array',
+        'online_exam_config' => 'array',
         'admission_no_config' => 'array',
         'roll_number_config' => 'array',
         'social_media_config' => 'encrypted:array',
@@ -378,6 +392,31 @@ class School extends Model implements Auditable
     }
 
     /**
+     * Whether a feature module should be visible in the PARENT app.
+     *
+     * Entitlement first, then the school's own per-audience choice. This is
+     * deliberately SUBTRACTIVE: a school may hide a module it owns ("Lesson Planner
+     * is for our teachers"), but can never reveal one its plan excludes — so this
+     * can only ever return false where isModuleEnabled() returned true.
+     *
+     * Why not just use `disabled_modules`? That list is school-wide and is read by
+     * CheckModuleAccess, RoleMenuPayload, ChatService and BuildMenuListener, so
+     * switching a module off there hides it from staff too.
+     *
+     * @param  string  $key  Module key from config/modules.php
+     */
+    public function isParentFeatureVisible(string $key): bool
+    {
+        if (!$this->isModuleEnabled($key)) {
+            return false;
+        }
+
+        $hidden = is_array($this->parent_hidden_features) ? $this->parent_hidden_features : [];
+
+        return !in_array($key, $hidden, true);
+    }
+
+    /**
      * Get all the users associated with this school.
      */
     public function users()
@@ -484,6 +523,15 @@ class School extends Model implements Auditable
     public function fcmDeviceTokens(): HasMany
     {
         return $this->hasMany(FcmDeviceToken::class);
+    }
+
+    /**
+     * The school's own Firebase client config (white-label / Tier B), if any.
+     * When absent or inactive, the platform-global fcm_app_config is used.
+     */
+    public function fcmConfig(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(SchoolFcmConfig::class);
     }
 
     /**
@@ -641,6 +689,49 @@ class School extends Model implements Auditable
     protected static function booted()
     {
         static::addGlobalScope(new \App\Scopes\SchoolScope);
+
+        // Every school gets an identifying code, because the numbering services
+        // build on it (ChallanNumberService, InventoryInvoiceNumberService,
+        // SequentialNumberService and now admission numbers). Doing it here
+        // rather than at the call sites covers self-registration, superadmin
+        // creation and seeders alike.
+        static::creating(function (School $school) {
+            if (blank($school->school_code)) {
+                $school->school_code = static::generateSchoolCode($school->name);
+            }
+        });
+    }
+
+    /**
+     * A short, platform-unique code for a school — "Yug International" → "YI".
+     *
+     * Existing schools are never rewritten by this; it only fills the blank on
+     * creation. `schools.school_code` carries a unique index, so the suffix loop
+     * is what keeps two similarly named schools apart.
+     */
+    public static function generateSchoolCode(?string $name): string
+    {
+        $cleaned = preg_replace('/[^A-Za-z0-9 ]/', ' ', (string) $name);
+        $words = preg_split('/\s+/', trim((string) $cleaned), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+        $base = '';
+        foreach ($words as $word) {
+            $base .= strtoupper($word[0]);
+        }
+
+        if (strlen($base) < 2) {
+            $base = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', (string) $name) ?: 'SCH', 0, 3));
+        }
+
+        $base = substr($base, 0, 5) ?: 'SCH';
+
+        $code = $base;
+        $suffix = 1;
+        while (static::withoutGlobalScopes()->where('school_code', $code)->exists()) {
+            $code = $base . (++$suffix);
+        }
+
+        return $code;
     }
 
     /**

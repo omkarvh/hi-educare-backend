@@ -27,13 +27,38 @@ class Section extends Model
         return $this->belongsTo(Staff::class, 'coordinator_id');
     }
 
+    /** Readable alias for {@see coordinator()} — the section in-charge. */
+    public function inCharge()
+    {
+        return $this->belongsTo(Staff::class, 'coordinator_id');
+    }
+
     /**
      * Get the class teacher(s) assigned to this section.
      * We treat the first assigned teacher in the section_subject_staff table as the primary class teacher for reporting.
+     *
+     * NOTE: this is *whichever subject teacher happens to sort first* — it is not
+     * an appointment. For "who is responsible for this section" use
+     * {@see primaryTeacher()}, which prefers the appointed in-charge.
      */
     public function classTeacher()
     {
         return $this->belongsToMany(Staff::class, 'section_subject_staff');
+    }
+
+    /**
+     * The staff member to name as this section's teacher on reports and
+     * rosters: the appointed section in-charge, else the class coordinator of
+     * the parent class, else any subject teacher as a last resort.
+     *
+     * Eager-load `inCharge.user`, `schoolClass.coordinator.user` and
+     * `classTeacher.user` before calling this in a loop.
+     */
+    public function primaryTeacher(): ?Staff
+    {
+        return $this->inCharge
+            ?? $this->schoolClass?->coordinator
+            ?? $this->classTeacher->first();
     }
 
 

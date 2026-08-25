@@ -81,9 +81,7 @@ class StudentController extends Controller
                 || $request->input('enrollment') === 'register';
 
             $studentsQuery = Student::query()
-                ->with(['currentSession.schoolClass', 'currentSession.section', 'siblings.currentSession.schoolClass'])
-                ->withSum('studentFees as total_fees', 'total_amount')
-                ->withSum('studentFees as due_fees', 'due_amount');
+                ->with(['currentSession.schoolClass', 'currentSession.section', 'siblings.currentSession.schoolClass']);
 
             if ($showUnassigned) {
                 $studentsQuery->select('students.*')
@@ -127,6 +125,15 @@ class StudentController extends Controller
                     $studentsQuery->where("{$enr}.section_id", $request->section_id);
                 }
             }
+
+            // Fee aggregates MUST be declared after the branch above. Both the
+            // unassigned branch and joinEnrollment() (via onRoster/onRegister) call
+            // ->select('students.*'), which resets the column list. Declaring these
+            // sub-selects earlier would get wiped, so total_assigned/total_due would
+            // silently render as 0.00 even when fees exist.
+            $studentsQuery
+                ->withSum('studentFees as total_fees', 'total_amount')
+                ->withSum('studentFees as due_fees', 'due_amount');
 
             if ($request->filled('has_siblings')) {
                 if ($request->has_siblings === 'yes') {
@@ -210,7 +217,7 @@ class StudentController extends Controller
         }
 
         // Default view loading
-        $classesQuery = SchoolClass::query();
+        $classesQuery = SchoolClass::orderedByLevel();
         if ($user->user_type === 'teacher' && $user->staff) {
             $classesQuery->whereIn('id', $user->staff->getAllottedClassIds());
         }
@@ -272,7 +279,7 @@ class StudentController extends Controller
         ]);
 
         $customFields = CustomField::where('belongs_to', 'student')->get();
-        $customFieldValues = CustomFieldValue::where('record_id', $student->id)
+        $customFieldValues = $student->customFieldValues()
             ->pluck('value', 'custom_field_id');
 
         $parentUser = User::where('email', $student->guardian_email)
@@ -493,7 +500,7 @@ class StudentController extends Controller
         ]);
 
         $customFields = CustomField::where('belongs_to', 'student')->get();
-        $customFieldValues = CustomFieldValue::where('record_id', $student->id)
+        $customFieldValues = $student->customFieldValues()
             ->pluck('value', 'custom_field_id');
 
         $parentUser = User::where('email', $student->guardian_email)
@@ -560,7 +567,7 @@ class StudentController extends Controller
         ]);
 
         $customFields = CustomField::where('belongs_to', 'student')->get();
-        $customFieldValues = CustomFieldValue::where('record_id', $student->id)
+        $customFieldValues = $student->customFieldValues()
             ->pluck('value', 'custom_field_id');
 
         $parentUser = User::where('email', $student->guardian_email)
@@ -611,7 +618,7 @@ class StudentController extends Controller
         $currentStudentCount = Student::where('status', 'active')->count();
         $limitReached = $currentStudentCount >= $plan->max_students;
 
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         $categories = StudentCategory::all();
         $customFields = CustomField::where('school_id', $school->id)
             ->where('belongs_to', 'student')
@@ -631,7 +638,11 @@ class StudentController extends Controller
         $response = [];
 
         if ($request->type === 'admission') {
-            // This consumes the sequence to prevent race conditions across multiple open tabs
+            // NOTE: this does NOT consume the sequence — the counter only advances
+            // once a student is actually saved (syncAdmissionCounter). Two admins
+            // clicking "Auto" therefore see the same number; generateAdmissionNo()
+            // skips numbers already taken in this school so the preview is at
+            // least never a known-dead number.
             $response['admission_no'] = $studentNumberService->generateAdmissionNo($school);
         }
 
@@ -645,81 +656,13 @@ class StudentController extends Controller
     /**
      * Store a newly created resource in storage.
      */
-    public function store(Request $request)
+    public function store(\App\Http\Requests\School\StoreStudentRequest $request): \Illuminate\Http\RedirectResponse|JsonResponse
     {
         $school = Auth::user()->school;
 
-        $request->validate([
-            'admission_no' => ['required', 'string', 'max:255', Rule::unique('students')->where('school_id', $school->id)],
-            'roll_no' => 'required|string|max:255',
-            'admission_date' => 'nullable|date',
-            'biometric_id' => ['nullable', 'string', 'max:255', Rule::unique('students')->where('school_id', $school->id)],
-            'first_name' => 'required|string|max:255',
-            'middle_name' => 'nullable|string|max:255',
-            'last_name' => 'nullable|string|max:255',
-            // users.email is globally unique (users_email_unique) — the check must
-            // NOT be school-scoped or a duplicate in another school passes
-            // validation and the insert dies with a raw SQL 1062 error.
-            'student_email' => ['nullable', 'string', 'max:255', Rule::unique('users', 'email')],
-            'gender' => 'required|string',
-            'date_of_birth' => 'required|date',
-            'place_of_birth' => 'nullable|string|max:255',
-            'nationality' => 'nullable|string|max:255',
-            'school_class_id' => 'required|exists:school_classes,id',
-            'section_id' => 'required|exists:sections,id',
-            'photo' => 'nullable|image|mimes:jpeg,jpg,png,gif,webp,bmp|max:2048',
-            'parent_type' => 'required|in:new,existing',
-            'father_name' => 'required_if:parent_type,new|nullable|string|max:255',
-            'father_middle_name' => 'nullable|string|max:255',
-            'father_phone' => 'required_if:parent_type,new|nullable|string|max:255',
-            'father_qualification' => 'nullable|string|max:255',
-            'father_annual_income' => 'nullable|string|max:255',
-            'father_aadhaar' => 'nullable|string|max:20',
-            'father_photo' => 'nullable|image|mimes:jpeg,jpg,png,gif,webp,bmp|max:2048',
-            'mother_middle_name' => 'nullable|string|max:255',
-            'mother_qualification' => 'nullable|string|max:255',
-            'mother_aadhaar' => 'nullable|string|max:20',
-            'mother_photo' => 'nullable|image|mimes:jpeg,jpg,png,gif,webp,bmp|max:2048',
-            'existing_parent_id' => 'required_if:parent_type,existing|exists:users,id',
-            'student_category_id' => ['nullable', Rule::exists('student_categories', 'id')->where('school_id', $school->id)],
-            'student_house_id' => ['nullable', Rule::exists('student_houses', 'id')->where('school_id', $school->id)],
-            'religion' => 'nullable|string|max:255',
-            'caste' => 'nullable|string|max:255',
-            'sub_caste' => 'nullable|string|max:255',
-            'is_bpl' => 'nullable|boolean',
-            'is_rte' => 'nullable|boolean',
-            'mother_tongue' => 'nullable|string|max:255',
-            'blood_group' => 'nullable|string|max:255',
-            'height' => 'nullable|string|max:255',
-            'weight' => 'nullable|string|max:255',
-            'medical_history' => 'nullable|string',
-            'bank_account_no' => 'nullable|string|max:255',
-            'bank_name' => 'nullable|string|max:255',
-            'ifsc_code' => 'nullable|string|max:255',
-            'emergency_contact_name' => 'nullable|string|max:255',
-            'emergency_contact_phone' => 'nullable|string|max:255',
-            'previous_school_details' => 'nullable|string',
-            'opening_due_balance' => 'nullable|numeric|min:0',
-            'pen_number' => 'nullable|string|max:255',
-            'parent_email' => [
-                'nullable',
-                'email',
-                'max:255',
-                function ($attribute, $value, $fail) use ($request, $school) {
-                    if ($request->parent_type === 'new' && $value) {
-                        $sameSchool = \App\Models\User::where('email', $value)->where('school_id', $school->id)->exists();
-                        if ($sameSchool) {
-                            $fail('The parent email has already been taken. Please use "Link to Existing Parent" if this parent already exists.');
-                        } elseif (\App\Models\User::where('email', $value)->exists()) {
-                            // users.email is globally unique across schools.
-                            $fail('This parent email is already registered on the platform. Please use a different email address.');
-                        }
-                    }
-                }
-            ],
-        ], [
-            'student_email.unique' => 'This student email/username is already used by another account. Please enter a different one.',
-        ]);
+        // Validation lives in StoreStudentRequest, which shares AdmissionFieldChecker
+        // with the live inline check on the form — so a field the admin saw turn
+        // green cannot be rejected here.
 
         try {
             // The entire student-creation path lives in one canonical service so
@@ -743,7 +686,26 @@ class StudentController extends Controller
                 }
             }
 
-            return redirect()->route('school.students.index')->with('success', 'Student admitted successfully!');
+            $message = 'Student admitted successfully!';
+            if ($linked = ($result['linked_parent'] ?? null)) {
+                // Attaching to an existing parent is the right thing for a
+                // sibling, but the admin should know it happened.
+                $message .= ' Linked to the existing parent account of ' . $linked->name
+                    . ' (' . $linked->email . ') — no new parent login was created.';
+            }
+
+            // The form posts over fetch so a rejected submit never navigates away
+            // and the admin keeps their uploads. Success still goes through the
+            // normal redirect + flash, the JS just follows it.
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'ok'       => true,
+                    'message'  => $message,
+                    'redirect' => route('school.students.index'),
+                ]);
+            }
+
+            return redirect()->route('school.students.index')->with('success', $message);
         } catch (\Illuminate\Validation\ValidationException $e) {
             throw $e;
         } catch (\Illuminate\Database\QueryException $e) {
@@ -754,9 +716,19 @@ class StudentController extends Controller
             $friendly = ($e->errorInfo[1] ?? null) === 1062
                 ? 'Admission failed: a login with this email/username already exists on the platform (it may be auto-generated from the admission number or phone). Please provide a unique student/parent email and try again.'
                 : 'Admission failed due to a database error. Please try again or contact support.';
+
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $friendly], 422);
+            }
+
             return redirect()->back()->with('error', $friendly)->withInput();
         } catch (\Exception $e) {
             Log::error("Student Admission Failed: " . $e->getMessage());
+
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => 'Admission Failed: ' . $e->getMessage()], 422);
+            }
+
             return redirect()->back()->with('error', 'Admission Failed: ' . $e->getMessage())->withInput();
         }
     }
@@ -772,7 +744,7 @@ class StudentController extends Controller
         $school = Auth::user()->school;
 
         $student->load('documents', 'user');
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         $categories = StudentCategory::all();
         $houses = StudentHouse::where('school_id', $school->id)->get();
         $feeGroups = FeeGroup::where('school_id', $school->id)->orderBy('name')->get();
@@ -783,7 +755,7 @@ class StudentController extends Controller
             ->where('belongs_to', 'student')
             ->get();
 
-        $customFieldValues = CustomFieldValue::where('record_id', $student->id)
+        $customFieldValues = $student->customFieldValues()
             ->whereIn('custom_field_id', $customFields->pluck('id'))
             ->pluck('value', 'custom_field_id');
 
@@ -793,7 +765,7 @@ class StudentController extends Controller
     /**
      * Update the specified resource in storage.
      */
-    public function update(Request $request, Student $student)
+    public function update(Request $request, Student $student): \Illuminate\Http\RedirectResponse|JsonResponse
     {
         if ($student->school_id !== Auth::user()->school_id) {
             abort(404);
@@ -1112,23 +1084,24 @@ class StudentController extends Controller
                 if ($request->has('custom_fields') || $request->hasFile('custom_fields')) {
                     $customFieldsInput = $request->all()['custom_fields'] ?? [];
                     foreach ($customFieldsInput as $fieldId => $value) {
+                        // record_type is part of the lookup key, not an afterthought:
+                        // without it this would collide with the staff member whose
+                        // id happens to match this student's.
+                        $key = [
+                            'custom_field_id' => $fieldId,
+                            'record_type'     => CustomFieldValue::TYPE_STUDENT,
+                            'record_id'       => $student->id,
+                        ];
+
                         if ($request->hasFile("custom_fields.{$fieldId}")) {
                             $file = $request->file("custom_fields.{$fieldId}");
-                            $path = $file->store('custom_fields', 'public');
-                            CustomFieldValue::updateOrCreate(
-                                ['custom_field_id' => $fieldId, 'record_id' => $student->id],
-                                ['value' => $path]
-                            );
+                            $path = \App\Support\Media::store($file, 'custom_fields');
+                            CustomFieldValue::updateOrCreate($key, ['value' => $path]);
                         } elseif (!is_null($value) && $value !== '') {
-                            CustomFieldValue::updateOrCreate(
-                                ['custom_field_id' => $fieldId, 'record_id' => $student->id],
-                                ['value' => $value]
-                            );
+                            CustomFieldValue::updateOrCreate($key, ['value' => $value]);
                         } else {
                             // Field was cleared — remove existing value if any
-                            CustomFieldValue::where('custom_field_id', $fieldId)
-                                ->where('record_id', $student->id)
-                                ->delete();
+                            CustomFieldValue::where($key)->delete();
                         }
                     }
                 }
@@ -1141,11 +1114,26 @@ class StudentController extends Controller
                     . '. Revert their payments first if you really need to unassign them.';
             }
 
+            // Edit shares _form.blade.php with the admission screen, so it posts
+            // over fetch too and must answer in the same shape.
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'ok'       => true,
+                    'message'  => $msg,
+                    'redirect' => route('school.students.index'),
+                ]);
+            }
+
             return redirect()->route('school.students.index')->with('success', $msg);
         } catch (\Illuminate\Validation\ValidationException $e) {
             throw $e;
         } catch (\Exception $e) {
             Log::error("Student Update Failed ID {$student->id}: " . $e->getMessage());
+
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => 'Update Failed: ' . $e->getMessage()], 422);
+            }
+
             return redirect()->back()->with('error', 'Update Failed: ' . $e->getMessage())->withInput();
         }
     }
@@ -1197,11 +1185,34 @@ class StudentController extends Controller
         }
 
         $schoolId = Auth::user()->school_id;
+        $digits = preg_replace('/[^0-9]/', '', $searchTerm);
+
         $parentUsers = User::where('school_id', $schoolId)
             ->where('user_type', 'parent')
-            ->where(function ($query) use ($searchTerm) {
+            ->where(function ($query) use ($searchTerm, $digits, $schoolId) {
                 $query->where('email', 'LIKE', '%' . $searchTerm . '%')
                     ->orWhere('name', 'LIKE', '%' . $searchTerm . '%');
+
+                // The Select2 promises "Name, Email or Phone" but used to search
+                // only the first two. A parent whose login is the derived
+                // P{digits} matched by luck; one with a real email address never
+                // did — their number lives on the child's record.
+                if (strlen($digits) >= 6) {
+                    $query->orWhereIn('email', function ($sub) use ($digits, $schoolId) {
+                        $sub->select('guardian_email')
+                            ->from('students')
+                            ->where('school_id', $schoolId)
+                            ->whereNotNull('guardian_email')
+                            ->where(function ($q) use ($digits) {
+                                foreach (\App\Services\Student\AdmissionFieldChecker::PHONE_COLUMNS as $column) {
+                                    $q->orWhereRaw(
+                                        \App\Services\Student\AdmissionFieldChecker::normalizedPhoneSql($column) . ' LIKE ?',
+                                        ['%' . $digits . '%']
+                                    );
+                                }
+                            });
+                    });
+                }
             })
             ->take(10)->get();
 
@@ -1215,9 +1226,18 @@ class StudentController extends Controller
         $results = [];
         foreach ($parentUsers as $parent) {
             $studentInfo = $studentInfoMap->get($parent->email);
+
+            // Show the number when we know it — searching by phone and getting
+            // back only names and emails leaves the admin guessing which parent
+            // they just found.
+            $phone = $studentInfo->father_phone ?? $studentInfo->mother_phone ?? null;
+            $label = $phone
+                ? "{$parent->name} — {$phone} ({$parent->email})"
+                : "{$parent->name} ({$parent->email})";
+
             $results[] = [
                 'id' => $parent->id,
-                'text' => "{$parent->name} ({$parent->email})",
+                'text' => $label,
                 'father_name' => $studentInfo->father_name ?? $parent->name,
                 'father_phone' => $studentInfo->father_phone ?? '',
                 'father_occupation' => $studentInfo->father_occupation ?? '',
@@ -1241,14 +1261,21 @@ class StudentController extends Controller
         $feeGroup = FeeGroup::with('feeTypes')->where('school_id', $student->school_id)->findOrFail($feeGroupId);
         $totalGroupAmount = $feeGroup->feeTypes->sum('pivot.amount');
 
+        // school_id explicitly — see the note in StudentAdmissionService::assignFeeGroup().
         $studentFee = StudentFee::firstOrCreate(
             ['student_id' => $student->id, 'fee_group_id' => $feeGroupId],
-            ['total_amount' => $totalGroupAmount, 'due_amount' => $totalGroupAmount, 'status' => 'unpaid']
+            [
+                'school_id' => $student->school_id,
+                'total_amount' => $totalGroupAmount,
+                'due_amount' => $totalGroupAmount,
+                'status' => 'unpaid',
+            ]
         );
 
         if ($studentFee->wasRecentlyCreated) {
             foreach ($feeGroup->feeTypes as $feeType) {
                 StudentFeeItem::create([
+                    'school_id' => $student->school_id,
                     'student_fee_id' => $studentFee->id,
                     'fee_type_id' => $feeType->id,
                     'due_date' => $feeType->pivot->due_date,

@@ -4,12 +4,14 @@ namespace App\Http\Controllers\Api\V1\Parent;
 
 use App\Http\Controllers\Controller;
 use App\Models\CbcAssessmentRecord;
-use App\Models\Student;
+use App\Traits\AuthorizesParentStudent;
 use App\Services\CbcReportService;
 use Illuminate\Http\Request;
 
 class CbcController extends Controller
 {
+    use AuthorizesParentStudent;
+
     public function __construct(
         private readonly CbcReportService $reportService,
     ) {}
@@ -17,9 +19,9 @@ class CbcController extends Controller
     public function index(Request $request)
     {
         $request->validate(['student_id' => 'required|integer']);
-        $studentId = $request->input('student_id');
 
-        $student = Student::with('currentSession')->findOrFail($studentId);
+        $student = $this->authorizeStudent($request, ['currentSession']);
+        $studentId = $student->id;
 
         if (!$student->currentSession) {
             return response()->json(['message' => 'Student has no active session.'], 404);
@@ -53,7 +55,7 @@ class CbcController extends Controller
     public function downloadReport(Request $request)
     {
         $request->validate(['student_id' => 'required|integer']);
-        $student = Student::with('currentSession')->findOrFail($request->input('student_id'));
+        $student = $this->authorizeStudent($request, ['currentSession']);
 
         if (!$student->currentSession) {
             return response()->json(['message' => 'Student has no active session.'], 404);

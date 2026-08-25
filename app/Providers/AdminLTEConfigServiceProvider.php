@@ -38,7 +38,10 @@ class AdminLTEConfigServiceProvider extends ServiceProvider
                     $themeClass = $sidebarTheme === 'light' ? 'sidebar-light-' : 'sidebar-dark-';
                     Config::set('adminlte.classes_sidebar', $themeClass . $accent . ' elevation-4');
                 } else {
-                    $isBright = in_array($sidebarTheme, ['warning', 'light', 'white']);
+                    // Solid legacy themes render with a `bg-<theme>` background. Bright
+                    // backgrounds need a light sidebar (dark text) or the auto white text
+                    // is unreadable — e.g. white-on-lightblue/teal/lime looked washed out.
+                    $isBright = in_array($sidebarTheme, ['warning', 'light', 'white', 'lightblue', 'teal', 'lime', 'olive', 'orange']);
                     $themeClass = $isBright ? 'sidebar-light-' : 'sidebar-dark-';
                     Config::set('adminlte.classes_sidebar', $themeClass . $accent . ' bg-' . $sidebarTheme . ' elevation-4');
                     // Sync brand-link background to match the solid sidebar explicitly

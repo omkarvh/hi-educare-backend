@@ -4,12 +4,14 @@ namespace App\Http\Controllers\School\HumanResource;
 
 use App\Http\Controllers\Controller;
 use App\Models\CustomField;
+use App\Models\CustomFieldValue;
 use App\Models\Department;
 use App\Models\Designation;
 use App\Models\Staff;
 use App\Models\StaffDocument;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
@@ -58,7 +60,7 @@ class StaffController extends Controller
             abort(403, 'Unauthorized action.');
         }
         $roles = Role::where('guard_name', 'web')->pluck('name', 'name');
-        $customFields = CustomField::where('belongs_to', 'staff')->get();
+        $customFields = $this->staffCustomFields();
         $departments = Department::pluck('name', 'name');
         $designations = Designation::pluck('name', 'name');
         $reportingManagers = $this->reportingManagerOptions();
@@ -71,10 +73,15 @@ class StaffController extends Controller
         if (!$request->user()->can('hr.staff.manage')) {
             abort(403, 'Unauthorized action.');
         }
-        $validated = $request->validate($this->getValidationRules());
+        $customFields = $this->staffCustomFields();
+        $validated = $request->validate(
+            $this->getValidationRules() + $this->customFieldRules($customFields),
+            [],
+            $this->customFieldAttributes($customFields)
+        );
 
         try {
-            DB::transaction(function () use ($request, $validated) {
+            DB::transaction(function () use ($request, $validated, $customFields) {
                 $password = 'password';
 
                 $user = User::create([
@@ -92,21 +99,11 @@ class StaffController extends Controller
                 }
 
                 $staffData = $validated;
+                unset($staffData['custom_fields']);
                 $staffData['user_id'] = $user->id;
                 $staff = Staff::create($staffData);
 
-                if ($request->has('custom_fields') || $request->hasFile('custom_fields')) {
-                    $customFieldsInput = $request->all()['custom_fields'] ?? [];
-                    foreach ($customFieldsInput as $field_id => $value) {
-                        if ($request->hasFile("custom_fields.{$field_id}")) {
-                            $file = $request->file("custom_fields.{$field_id}");
-                            $path = $file->store('custom_fields', 'public');
-                            $staff->customFieldValues()->create(['custom_field_id' => $field_id, 'value' => $path]);
-                        } elseif (!empty($value)) {
-                            $staff->customFieldValues()->create(['custom_field_id' => $field_id, 'value' => $value]);
-                        }
-                    }
-                }
+                $this->syncCustomFields($request, $staff, $customFields);
             });
         } catch (\Exception $e) {
             Log::error('Staff creation failed: ' . $e->getMessage());
@@ -170,7 +167,7 @@ class StaffController extends Controller
         }
         $staff->load('user.roles', 'customFieldValues.customField');
         $roles = Role::where('guard_name', 'web')->pluck('name', 'name');
-        $customFields = CustomField::where('belongs_to', 'staff')->get();
+        $customFields = $this->staffCustomFields();
         $existingValues = $staff->customFieldValues->pluck('value', 'custom_field_id');
         $departments = Department::pluck('name', 'name');
         $designations = Designation::pluck('name', 'name');
@@ -185,10 +182,16 @@ class StaffController extends Controller
             abort(403, 'Unauthorized action.');
         }
         // NOTE: Password is NOT validated or updated here.
-        $validated = $request->validate($this->getValidationRules($staff->user_id));
+        $customFields = $this->staffCustomFields();
+        $validated = $request->validate(
+            $this->getValidationRules($staff->user_id)
+            + $this->customFieldRules($customFields, $staff->customFieldValues()->pluck('value', 'custom_field_id')->all()),
+            [],
+            $this->customFieldAttributes($customFields)
+        );
 
         try {
-            DB::transaction(function () use ($request, $staff, $validated) {
+            DB::transaction(function () use ($request, $staff, $validated, $customFields) {
                 $staff->user->update([
                     'name' => $validated['name'],
                     'email' => $validated['email'],
@@ -201,28 +204,10 @@ class StaffController extends Controller
                     $validated['photo'] = $request->file('photo')->store('staff_photos', 'public');
                 }
 
+                unset($validated['custom_fields']);
                 $staff->update($validated);
 
-                if ($request->has('custom_fields') || $request->hasFile('custom_fields')) {
-                    $customFieldsInput = $request->all()['custom_fields'] ?? [];
-                    foreach ($customFieldsInput as $field_id => $value) {
-                        if ($request->hasFile("custom_fields.{$field_id}")) {
-                            $file = $request->file("custom_fields.{$field_id}");
-                            $path = $file->store('custom_fields', 'public');
-                            $staff->customFieldValues()->updateOrCreate(
-                                ['custom_field_id' => $field_id],
-                                ['value' => $path]
-                            );
-                        } elseif (!is_null($value) && $value !== '') {
-                            $staff->customFieldValues()->updateOrCreate(
-                                ['custom_field_id' => $field_id],
-                                ['value' => $value]
-                            );
-                        } else {
-                            $staff->customFieldValues()->where('custom_field_id', $field_id)->delete();
-                        }
-                    }
-                }
+                $this->syncCustomFields($request, $staff, $customFields);
             });
         } catch (\Exception $e) {
             Log::error('Staff update failed: ' . $e->getMessage());
@@ -375,6 +360,16 @@ class StaffController extends Controller
             $staff->documents()->delete();
             $staff->payrolls()->delete(); // Unpaid payroll items only (paid ones blocked above)
             $staff->employmentEvents()->delete();
+
+            // Orphaned answers would otherwise linger forever and permanently block
+            // deleting the custom field itself (the definition's delete guard).
+            foreach ($staff->customFieldValues()->get() as $customValue) {
+                if (optional($customValue->customField)->type === 'file') {
+                    \App\Support\Media::delete($customValue->value);
+                }
+                $customValue->delete();
+            }
+
             if ($staff->photo) Storage::disk('public')->delete($staff->photo);
             if ($staff->user) {
                 $staff->user->delete();
@@ -482,6 +477,129 @@ class StaffController extends Controller
             ->mapWithKeys(fn ($s) => [
                 $s->id => trim(($s->user->name ?? 'Unnamed') . ($s->designation ? ' — ' . $s->designation : '')),
             ]);
+    }
+
+    /**
+     * This school's staff custom fields — the ONLY ids accepted from the form.
+     * CustomField is school-scoped, so this is also what stops a posted id from
+     * another school (or from the student bucket) reaching the FK.
+     */
+    private function staffCustomFields(): Collection
+    {
+        return CustomField::where('belongs_to', 'staff')->orderBy('id')->get();
+    }
+
+    /**
+     * Validation rules for the custom-field inputs.
+     *
+     * `is_required` used to be enforced by nothing but an HTML attribute, so a
+     * direct POST — or the browser skipping a control hidden on an inactive tab —
+     * saved the staff member with the mandatory field blank.
+     *
+     * @param Collection<int, CustomField> $customFields
+     * @param array<int, string>           $existingValues field id => stored value, so an
+     *                                                     already-uploaded file is not demanded again
+     */
+    private function customFieldRules(Collection $customFields, array $existingValues = []): array
+    {
+        if ($customFields->isEmpty()) {
+            return [];
+        }
+
+        $rules = ['custom_fields' => 'nullable|array'];
+
+        foreach ($customFields as $field) {
+            $stored = $existingValues[$field->id] ?? null;
+            $rule = [$field->is_required && ($stored === null || $stored === '') ? 'required' : 'nullable'];
+
+            switch ($field->type) {
+                case 'file':
+                    $rule[] = 'file';
+                    $rule[] = 'max:5120';
+                    break;
+                case 'number':
+                    $rule[] = 'numeric';
+                    break;
+                case 'date':
+                    $rule[] = 'date';
+                    break;
+                case 'dropdown':
+                    $rule[] = 'string';
+                    if (is_array($field->options) && $field->options !== []) {
+                        $rule[] = Rule::in($field->options);
+                    }
+                    break;
+                default:
+                    $rule[] = 'string';
+                    $rule[] = 'max:5000';
+                    break;
+            }
+
+            $rules['custom_fields.' . $field->id] = $rule;
+        }
+
+        return $rules;
+    }
+
+    /**
+     * Show the admin the field's own label — the default would read
+     * "The custom fields.4 field is required."
+     *
+     * @param Collection<int, CustomField> $customFields
+     */
+    private function customFieldAttributes(Collection $customFields): array
+    {
+        return $customFields
+            ->mapWithKeys(fn (CustomField $field) => ['custom_fields.' . $field->id => $field->name])
+            ->all();
+    }
+
+    /**
+     * Write the custom-field answers for this staff member.
+     *
+     * Iterates the field DEFINITIONS rather than the request payload, so an id
+     * that isn't a staff field of this school simply has nowhere to land.
+     *
+     * @param Collection<int, CustomField> $customFields
+     */
+    private function syncCustomFields(Request $request, Staff $staff, Collection $customFields): void
+    {
+        foreach ($customFields as $field) {
+            $input = 'custom_fields.' . $field->id;
+
+            // record_type belongs in the lookup key: a relation `where` filters the
+            // query but is not copied onto models created through the relation.
+            $key = [
+                'custom_field_id' => $field->id,
+                'record_type'     => CustomFieldValue::TYPE_STAFF,
+            ];
+
+            if ($request->hasFile($input)) {
+                $previous = $staff->customFieldValues()->where('custom_field_id', $field->id)->value('value');
+                $path = \App\Support\Media::store($request->file($input), 'custom_fields');
+                $staff->customFieldValues()->updateOrCreate($key, ['value' => $path]);
+
+                if ($previous && $previous !== $path) {
+                    \App\Support\Media::delete($previous);
+                }
+                continue;
+            }
+
+            $value = $request->input($input);
+
+            // A file field with no new upload keeps whatever is already stored —
+            // an empty file input must not wipe the existing document.
+            if (($value === null || $value === '') && $field->type === 'file') {
+                continue;
+            }
+
+            if ($value === null || $value === '') {
+                $staff->customFieldValues()->where('custom_field_id', $field->id)->delete();
+                continue;
+            }
+
+            $staff->customFieldValues()->updateOrCreate($key, ['value' => $value]);
+        }
     }
 
     private function getValidationRules($userId = null): array

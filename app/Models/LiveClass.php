@@ -96,7 +96,7 @@ class LiveClass extends Model implements \OwenIt\Auditing\Contracts\Auditable
     public function getStudentCount(): int
     {
         $currentSessionId = app(\App\Services\Academic\AcademicYearService::class)->currentId();
-        return Student::whereHas('sessions', function ($q) use ($currentSessionId) {
+        return Student::whereOnRoster($currentSessionId)->whereHas('sessions', function ($q) use ($currentSessionId) {
             $q->where('school_class_id', $this->school_class_id)
               ->where('section_id', $this->section_id);
             if ($currentSessionId) {

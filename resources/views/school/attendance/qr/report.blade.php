@@ -8,9 +8,16 @@
         <h3 class="mb-0"><i class="fas fa-chart-bar mr-2"></i> QR Attendance Report</h3>
         <small class="text-muted">Every scan recorded at the QR attendance station</small>
     </div>
-    <a href="{{ route('school.qr-attendance.report.export', request()->query()) }}" class="btn tpl-btn-ghost">
-        <i class="fas fa-file-csv mr-1"></i> Export CSV
-    </a>
+    <div class="d-flex" style="gap:8px;">
+        @can('qr_attendance.audit')
+            <a href="{{ route('school.qr-attendance.audit') }}" class="btn tpl-btn-ghost">
+                <i class="fas fa-shield-alt mr-1"></i> Scan Audit Log
+            </a>
+        @endcan
+        <a href="{{ route('school.qr-attendance.report.export', request()->query()) }}" class="btn tpl-btn-ghost">
+            <i class="fas fa-file-csv mr-1"></i> Export CSV
+        </a>
+    </div>
 </div>
 @stop
 

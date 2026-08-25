@@ -29,6 +29,8 @@
 .sw-oldnotice-cta{flex-shrink:0;white-space:nowrap}
 @media (max-width:768px){.sw-oldnotice{flex-direction:column;align-items:flex-start}.sw-oldnotice-cta{width:100%;text-align:center}}
 </style>
+{{-- Carries .swb-tabs so this advanced page wears the same module tab bar. --}}
+@include('school.website._styles')
 @stop
 
 @section('content_header')
@@ -51,6 +53,7 @@
 @stop
 
 @section('content')
+@include('school.website._tabs', ['activeTab' => 'fullhtml'])
 <div class="row">
     <div class="col-12">
             {{-- Steer schools to the new Website Builder. This legacy page stays

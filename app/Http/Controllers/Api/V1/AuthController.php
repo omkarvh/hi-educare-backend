@@ -146,13 +146,17 @@ class AuthController extends Controller
         if ($user->school?->fcm_enabled) {
             $fcmService = app(\App\Services\FcmService::class);
             if ($fcmService->isConfigured()) {
-                $firebaseConfig = json_decode(\App\Models\Setting::where('key', 'fcm_app_config')->value('value'), true);
+                // Per-school (white-label) app config, falling back to global.
+                $firebaseConfig = $fcmService->appConfigFor($user->school, \App\Services\FcmService::appForUser($user));
             }
         }
 
-        // Resolved white-label branding for this user's school (additive key; older
-        // app builds simply ignore it). Total / never-throws by contract.
-        $branding = app(\App\Services\BrandingService::class)->resolveCached($user->school);
+        // Resolved white-label branding for this user's school AND the app they
+        // logged in from (parent/student → parent app, everyone else → staff),
+        // reusing the same app-for-user rule as the Firebase config above.
+        // Additive key; older app builds simply ignore it. Never throws.
+        $branding = app(\App\Services\BrandingService::class)
+            ->resolveCached($user->school, \App\Services\FcmService::appForUser($user));
 
         return response()->json([
             'message'         => 'Login successful',

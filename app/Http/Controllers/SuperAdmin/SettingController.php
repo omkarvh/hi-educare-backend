@@ -4,7 +4,10 @@ namespace App\Http\Controllers\SuperAdmin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Setting;
+use App\Services\BrandingService;
+use App\Services\EnvWriter;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
@@ -179,7 +182,93 @@ class SettingController extends Controller
         // branding cache so the mobile apps pick up the new brand on next fetch.
         app(\App\Services\BrandingService::class)->flushAll();
 
-        return redirect()->back()->with('success', 'Settings updated successfully.');
+        // Mirror the platform SMTP fields into .env so QUEUED / system emails
+        // (password resets, registration, OTP) use them too — not just the
+        // in-request runtime override. Then bounce cached config + workers.
+        $mailWarning = $this->syncPlatformMailToEnv($data);
+
+        $redirect = redirect()->back()->with('success', 'Settings updated successfully.');
+
+        return $mailWarning ? $redirect->with('warning', $mailWarning) : $redirect;
+    }
+
+    /**
+     * Write the panel's Mail (SMTP) fields into the physical .env, then clear the
+     * config cache and signal queue workers to restart.
+     *
+     * Why this exists: password-reset and other system notifications are QUEUED
+     * (ShouldQueue) and run in long-lived workers that only read the mailer config
+     * at boot. The in-request runtime override (AppServiceProvider) never reaches
+     * them, so without this the panel and .env drift and system mail keeps using
+     * stale .env values. Keeping .env in lockstep makes the panel the single place
+     * an admin edits mail settings.
+     *
+     * Only runs when the Mail tab was submitted AND its "Active" toggle is ON —
+     * OFF explicitly means "use the server's .env as-is", so we don't clobber it.
+     * Returns a human-readable warning string when the sync could not complete,
+     * or null on success / when nothing needed doing.
+     */
+    private function syncPlatformMailToEnv(array $data): ?string
+    {
+        // Mail tab not part of this submit → nothing to do.
+        if (!array_key_exists('mail_host', $data)) {
+            return null;
+        }
+
+        // Toggle OFF = "use .env as-is". Respect the hand-edited file.
+        if (($data['mail_override_enabled'] ?? '0') !== '1') {
+            return null;
+        }
+
+        if (!EnvWriter::isWritable()) {
+            return 'Mail settings saved, but the .env file is not writable, so queued/system emails '
+                . '(password resets, registration, OTP) still use the old .env values. '
+                . 'Set .env to 644 and its folder to 755, then save again.';
+        }
+
+        $map = [
+            // SMTP settings imply the smtp transport — otherwise mail silently logs.
+            'MAIL_MAILER'       => 'smtp',
+            'MAIL_HOST'         => (string) ($data['mail_host'] ?? ''),
+            'MAIL_PORT'         => (string) ($data['mail_port'] ?? ''),
+            'MAIL_USERNAME'     => (string) ($data['mail_username'] ?? ''),
+            'MAIL_PASSWORD'     => (string) ($data['mail_password'] ?? ''),
+            'MAIL_ENCRYPTION'   => (string) ($data['mail_encryption'] ?? ''),
+            'MAIL_FROM_ADDRESS' => (string) ($data['mail_from_address'] ?? ''),
+            'MAIL_FROM_NAME'    => (string) ($data['mail_from_name'] ?? ''),
+        ];
+
+        $pairs = [];
+        foreach ($map as $key => $value) {
+            $pairs[$key] = $this->envQuote($value);
+        }
+
+        if (!EnvWriter::set($pairs)) {
+            return 'Mail settings saved to the panel, but writing them to .env failed. '
+                . 'Queued/system emails may still use the old values.';
+        }
+
+        // New values must reach cached config and the long-running queue workers.
+        try {
+            Artisan::call('config:clear');
+            Artisan::call('queue:restart');
+        } catch (\Throwable $e) {
+            // Non-fatal: the values are on disk. A manual `php artisan queue:restart`
+            // still applies them.
+        }
+
+        return null;
+    }
+
+    /**
+     * Quote a value for safe .env storage: escape backslashes and double quotes,
+     * then wrap in double quotes so spaces/special chars (e.g. a From name) are safe.
+     */
+    private function envQuote(string $value): string
+    {
+        $escaped = str_replace(['\\', '"'], ['\\\\', '\\"'], $value);
+
+        return '"' . $escaped . '"';
     }
 
     /**
@@ -190,22 +279,48 @@ class SettingController extends Controller
      * SEPARATE asset from the web `app_logo` because the mobile logo has a different
      * size/aspect. Blank fields are left unchanged (a brand can be partially edited).
      * See docs/dynamic-branding-plan.md §4.5/§4.6.
+     *
+     * The optional `apps[{key}]` blocks carry the PER-APP overlay (parent / staff /
+     * driver — see docs/per-app-branding-plan.md). Two forms post here (the settings
+     * tab and the Settings Command Center panel) and only one sends those blocks, so
+     * an app is touched only when its block is actually present.
      */
     public function updateBranding(Request $request)
     {
-        $request->validate([
+        $hex = ['nullable', 'regex:/^#[0-9A-Fa-f]{6}$/'];
+
+        $rules = [
             'app_name'        => 'nullable|string|max:40',
-            'brand_primary'   => ['nullable', 'regex:/^#[0-9A-Fa-f]{6}$/'],
-            'brand_secondary' => ['nullable', 'regex:/^#[0-9A-Fa-f]{6}$/'],
-            'brand_tertiary'  => ['nullable', 'regex:/^#[0-9A-Fa-f]{6}$/'],
-            'brand_accent'    => ['nullable', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'brand_primary'   => $hex,
+            'brand_secondary' => $hex,
+            'brand_tertiary'  => $hex,
+            'brand_accent'    => $hex,
             'brand_app_logo'  => 'nullable|image|mimes:png,jpg,jpeg|max:2048',
-        ], [], [
+        ];
+        $names = [
             'brand_primary'   => 'primary color',
             'brand_secondary' => 'secondary color',
             'brand_tertiary'  => 'tertiary color',
             'brand_accent'    => 'accent color',
-        ]);
+        ];
+
+        // Validate only the tokens each app actually consumes, so a stray field
+        // can never smuggle in a colour the app ignores anyway.
+        foreach (BrandingService::appKeys() as $appKey) {
+            $label = BrandingService::appConfig($appKey)['label'] ?? $appKey;
+
+            $rules["apps.{$appKey}.app_name"] = 'nullable|string|max:40';
+            $rules["apps.{$appKey}.app_logo"] = 'nullable|image|mimes:png,jpg,jpeg|max:2048';
+            $names["apps.{$appKey}.app_name"] = "{$label} name";
+            $names["apps.{$appKey}.app_logo"] = "{$label} logo";
+
+            foreach (BrandingService::tokensFor($appKey) as $token) {
+                $rules["apps.{$appKey}.{$token}"] = $hex;
+                $names["apps.{$appKey}.{$token}"] = "{$label} {$token} color";
+            }
+        }
+
+        $request->validate($rules, [], $names);
 
         // Text / color keys — only overwrite when actually submitted (partial edit safe).
         foreach (['app_name', 'brand_primary', 'brand_secondary', 'brand_tertiary', 'brand_accent'] as $key) {
@@ -234,11 +349,79 @@ class SettingController extends Controller
             Setting::updateOrCreate(['key' => 'brand_app_logo'], ['value' => $path]);
         }
 
+        $this->saveAppOverlays($request);
+
         Cache::forget('platform_settings_all');
         app(\App\Services\BrandingService::class)->flushAll();
 
         return redirect()->to(route('superadmin.settings.index') . '#content-branding')
             ->with('success', 'Mobile app branding saved.');
+    }
+
+    /**
+     * Persist the per-app overlays (`brand_{app}_*`) from the `apps[{key}]` blocks.
+     *
+     * Semantics, which differ deliberately from the shared fields above:
+     *   - an app whose block is absent is NOT touched (the Command Center panel
+     *     posts only the shared fields);
+     *   - "Inherit shared defaults" DELETES the app's overlay keys, because the
+     *     only way to go back to inheriting is for the key to be gone;
+     *   - a BLANK field inside a customised app also deletes its key — the UI
+     *     renders inherited values as placeholders, so blank genuinely means
+     *     "inherit", not "leave as-is". Writing the placeholder back would
+     *     silently freeze a copy of the shared brand.
+     */
+    private function saveAppOverlays(Request $request): void
+    {
+        foreach (BrandingService::appKeys() as $appKey) {
+            if (!$request->has("apps.{$appKey}")) {
+                continue;
+            }
+
+            $block  = (array) $request->input("apps.{$appKey}", []);
+            $prefix = 'brand_' . $appKey . '_';
+
+            // Per-app kill switch — explicit 0/1 on every save, like the master flag.
+            Setting::updateOrCreate(
+                ['key' => $prefix . 'enabled'],
+                ['value' => !empty($block['enabled']) ? '1' : '0']
+            );
+
+            $customise = !empty($block['customise']);
+
+            // Name + colours.
+            foreach (array_merge(['app_name'], BrandingService::tokensFor($appKey)) as $field) {
+                $key   = $prefix . $field;
+                $value = $customise ? trim((string) ($block[$field] ?? '')) : '';
+
+                if ($value === '') {
+                    Setting::where('key', $key)->delete();
+                    continue;
+                }
+
+                Setting::updateOrCreate(
+                    ['key' => $key],
+                    ['value' => $field === 'app_name' ? mb_substr($value, 0, 40) : strtoupper($value)]
+                );
+            }
+
+            // Logo: upload replaces, "remove" or dropping back to inherit clears.
+            $logoKey  = $prefix . 'app_logo';
+            $existing = Setting::where('key', $logoKey)->value('value');
+
+            if ($customise && $request->hasFile("apps.{$appKey}.app_logo")) {
+                if ($existing) {
+                    Storage::disk('public')->delete($existing);
+                }
+                $path = $request->file("apps.{$appKey}.app_logo")->store('branding', 'public');
+                Setting::updateOrCreate(['key' => $logoKey], ['value' => $path]);
+            } elseif (!$customise || !empty($block['remove_logo'])) {
+                if ($existing) {
+                    Storage::disk('public')->delete($existing);
+                }
+                Setting::where('key', $logoKey)->delete();
+            }
+        }
     }
 
     /**
@@ -348,6 +531,12 @@ class SettingController extends Controller
             'fcm_app_config.projectId' => 'nullable|string',
             'fcm_app_config.messagingSenderId' => 'nullable|string',
             'fcm_app_config.storageBucket'     => 'nullable|string',
+            'fcm_app_config_staff'          => 'nullable|array',
+            'fcm_app_config_staff.appId'    => 'nullable|string',
+            'fcm_app_config_staff.apiKey'   => 'nullable|string',
+            'fcm_app_config_driver'         => 'nullable|array',
+            'fcm_app_config_driver.appId'   => 'nullable|string',
+            'fcm_app_config_driver.apiKey'  => 'nullable|string',
         ]);
 
         // 1. Platform toggle
@@ -387,6 +576,21 @@ class SettingController extends Controller
             Setting::updateOrCreate(
                 ['key' => 'fcm_app_config'],
                 ['value' => json_encode($appConfig)]
+            );
+        }
+
+        // 3b. Per-app overrides (each package has its own App ID / API Key in
+        // the same Firebase project). Blank fields clear the setting → that app
+        // inherits the main config again.
+        foreach (\App\Services\FcmService::OVERLAY_APPS as $overlayApp) {
+            $overlay = array_filter(
+                $request->input("fcm_app_config_{$overlayApp}", []),
+                fn ($v) => !empty($v)
+            );
+
+            Setting::updateOrCreate(
+                ['key' => "fcm_app_config_{$overlayApp}"],
+                ['value' => empty($overlay) ? '' : json_encode($overlay)]
             );
         }
 

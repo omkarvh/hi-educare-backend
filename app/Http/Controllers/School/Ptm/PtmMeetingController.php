@@ -57,14 +57,14 @@ class PtmMeetingController extends Controller
         }
 
         $meetings = $query->orderByDesc('meeting_date')->paginate(20)->withQueryString();
-        $classes = SchoolClass::orderBy('name')->get();
+        $classes = SchoolClass::orderedByLevel()->get();
 
         return view('school.ptm.meetings.index', compact('meetings', 'classes'));
     }
 
     public function create(): View
     {
-        $classes = SchoolClass::orderBy('name')->get();
+        $classes = SchoolClass::orderedByLevel()->get();
         $meeting = new PtmMeeting(['scope' => 'class', 'mode' => 'in_person', 'status' => 'draft']);
 
         return view('school.ptm.meetings.create', compact('classes', 'meeting'));
@@ -142,13 +142,14 @@ class PtmMeetingController extends Controller
             'meeting_closed'        => 'This meeting is completed or cancelled — invitations can no longer be sent.',
             'send_in_progress'      => 'Another invitation send for this meeting is already in progress. Please wait a moment and refresh.',
             'insufficient_balance'  => "Your communication wallet can't cover the full batch ({$result['currency']} {$result['total']}). Top up the wallet and try again — no messages were sent.",
+            'unpriced_channel'      => 'These invitations would be billed to your communication wallet, but there is no active rate for one of the channels, so the cost cannot be worked out. Nothing was sent. Ask the platform administrator to set a rate card.',
             default                 => 'Invitations could not be sent.',
         };
     }
 
     public function edit(PtmMeeting $meeting): View
     {
-        $classes = SchoolClass::orderBy('name')->get();
+        $classes = SchoolClass::orderedByLevel()->get();
 
         return view('school.ptm.meetings.edit', compact('meeting', 'classes'));
     }

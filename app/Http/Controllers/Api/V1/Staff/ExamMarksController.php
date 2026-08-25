@@ -41,8 +41,10 @@ class ExamMarksController extends Controller
             ->distinct()
             ->pluck('school_class_id');
 
-        // The '->orderBy('order')' has been removed from the next line.
-        $classQuery = SchoolClass::whereIn('id', $configuredClassIds);
+        // orderedByLevel() so the app's class picker matches the school's own
+        // order; unordered, this returned rows in whatever order the storage
+        // engine produced. See docs/class-ordering-consistency-plan.md.
+        $classQuery = SchoolClass::whereIn('id', $configuredClassIds)->orderedByLevel();
 
         // 2. If the user is a teacher, further filter the classes to only those they are assigned to.
         if ($user->user_type === 'teacher') {
@@ -52,14 +54,16 @@ class ExamMarksController extends Controller
                 return response()->json([]); // Teacher without staff profile
             }
 
-            $teacherClassIds = \DB::table('section_subject_staff')
-                                    ->where('staff_id', $staff->id)
-                                    ->pluck('section_id');
+            // Sections they teach a subject in, PLUS sections they supervise as
+            // class coordinator or section in-charge. Reading only
+            // section_subject_staff here left a section in-charge with no
+            // subject of their own staring at an empty class dropdown.
+            $teacherSectionIds = $staff->getGradableSectionIds();
 
             // Get the class IDs from the sections this teacher is assigned to
-            $teacherClassIds = \App\Models\Section::whereIn('id', $teacherClassIds)
+            $teacherClassIds = \App\Models\Section::whereIn('id', $teacherSectionIds)
                                     ->pluck('school_class_id');
-                                            
+
             // The teacher will only see classes that BOTH have an exam setup AND are assigned to them.
             $classQuery->whereIn('id', $teacherClassIds);
         }
@@ -75,7 +79,16 @@ class ExamMarksController extends Controller
      */
     public function getSectionsForClass(Request $request, $class_id)
     {
-        $sections = Section::where('school_class_id', $class_id)->get(['id', 'name']);
+        $query = Section::where('school_class_id', $class_id);
+
+        // Without this a teacher saw every section of the class, picked a
+        // sibling section and got a bare rejection from the next call.
+        $user = $request->user();
+        if ($user->user_type === 'teacher' && $user->staff) {
+            $query->whereIn('id', $user->staff->getGradableSectionIds());
+        }
+
+        $sections = $query->get(['id', 'name']);
         return response()->json($sections);
     }
 
@@ -103,25 +116,29 @@ class ExamMarksController extends Controller
             ->where('school_class_id', $classId)
             ->get();
             
-        // 2. Filter subjects if the user is a teacher
+        // 2. Filter subjects if the user is a teacher. A null return means the
+        // teacher supervises this section (class coordinator / section
+        // in-charge), so every subject of it is theirs to enter.
         if ($user->user_type === 'teacher' && $user->staff) {
-            $staffId = $user->staff->id; 
-            $teacherSubjectIds = \DB::table('section_subject_staff')
-                                    ->where('section_id', $sectionId)
-                                    ->where('staff_id', $staffId)
-                                    ->pluck('subject_id');
-            $distributions = $distributions->whereIn('subject_id', $teacherSubjectIds);
+            $teacherSubjectIds = $user->staff->getGradableSubjectIdsForSection((int) $sectionId);
+
+            if ($teacherSubjectIds !== null) {
+                $distributions = $distributions->whereIn('subject_id', $teacherSubjectIds);
+            }
         }
 
         // 3. Get the students
         $students = collect();
         $currentSession = AcademicSession::where('is_current', true)->first();
         if ($currentSession) {
-            $students = Student::whereHas('sessions', function ($query) use ($classId, $sectionId, $currentSession) {
-                $query->where('school_class_id', $classId)
-                      ->where('section_id', $sectionId)
-                      ->where('academic_session_id', $currentSession->id);
-            })->get(['id', 'first_name', 'last_name', 'admission_no', 'roll_no']);
+            // Mirrors the web Enter Marks screen: the register minus recorded exits.
+            $enr = Student::ENROLLMENT_ALIAS;
+
+            $students = Student::onRegister($currentSession->id)
+                ->withoutExited()
+                ->where("{$enr}.school_class_id", $classId)
+                ->where("{$enr}.section_id", $sectionId)
+                ->get(['students.id', 'students.first_name', 'students.last_name', 'students.admission_no', 'students.roll_no']);
 
             $studentIds = $students->pluck('id');
             $distributionIds = $distributions->pluck('id');
@@ -171,10 +188,28 @@ class ExamMarksController extends Controller
             'marks' => 'required|array',
         ]);
 
+        $user = $request->user();
+        $staff = $user->user_type === 'teacher' ? $user->staff : null;
+
         foreach ($request->marks as $markData) {
             $distribution = ExamMarkDistribution::find($markData['distribution_id']);
             if (!$distribution) continue;
-            
+
+            // The read side is scoped, so the write side must be too — otherwise
+            // any staff account can post marks for any class by guessing a
+            // distribution id.
+            if ($distribution->isLocked()) {
+                return response()->json([
+                    'message' => 'These marks have been finalised and locked. Ask an administrator to unlock them before editing.',
+                ], 423);
+            }
+
+            if ($staff && !$this->staffMayGrade($staff, $distribution)) {
+                return response()->json([
+                    'message' => 'You are not assigned to enter marks for this class/subject.',
+                ], 403);
+            }
+
             $validated = validator($markData, [
                 'student_id' => 'required|exists:students,id',
                 'distribution_id' => 'required|exists:exam_mark_distributions,id',
@@ -196,5 +231,25 @@ class ExamMarksController extends Controller
         }
 
         return response()->json(['message' => 'Marks saved successfully!']);
+    }
+
+    /**
+     * Whether a teacher may enter marks for a distribution: they must either
+     * supervise a section of that class (class coordinator / section in-charge)
+     * or teach that subject in one of its sections.
+     */
+    private function staffMayGrade(\App\Models\Staff $staff, ExamMarkDistribution $dist): bool
+    {
+        $sectionIds = Section::where('school_class_id', $dist->school_class_id)->pluck('id');
+
+        if ($staff->getSupervisedSectionIds()->intersect($sectionIds)->isNotEmpty()) {
+            return true;
+        }
+
+        return \DB::table('section_subject_staff')
+            ->where('staff_id', $staff->id)
+            ->where('subject_id', $dist->subject_id)
+            ->whereIn('section_id', $sectionIds)
+            ->exists();
     }
 }

@@ -260,6 +260,18 @@ class FeeController extends Controller
                 }
                 throw new \Exception("Gateway [{$gatewayName}] did not return a checkout URL.");
             } else {
+                // JS-modal gateways each need their own SDK. The page used to
+                // hardcode `@if($gatewayName === 'Razorpay')`, so Cashfree — which
+                // returns a payment_session_id instead of a checkout_url — landed
+                // here and rendered nothing but "follow the payment instructions".
+                $scriptPartial = 'parent.fees.checkout-scripts.' . strtolower($gatewayName);
+
+                if (!view()->exists($scriptPartial)) {
+                    Log::warning("Parent fee checkout: no checkout partial for gateway {$gatewayName}.");
+
+                    return back()->with('error', "{$gatewayName} can't be used to pay online yet. Please contact the school.");
+                }
+
                 return view('parent.fees.checkout', [
                     'student' => $student,
                     'studentFee' => $studentFee,
@@ -272,6 +284,8 @@ class FeeController extends Controller
                     'currencyCode' => $currencyCode,
                     'currencySymbol' => $school->currency_symbol,
                     'gatewayName' => $gatewayName,
+                    'scriptPartial' => $scriptPartial,
+                    'gatewayOrder' => $gatewayOrder,
                 ]);
             }
         } catch (\Exception $e) {

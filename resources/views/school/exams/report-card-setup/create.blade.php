@@ -50,6 +50,13 @@
                     </select>
                 @endif
                 @error('template_id')<span class="text-danger small">{{ $message }}</span>@enderror
+
+                <div class="mt-2">
+                    <a href="{{ route('school.certificate-templates.create', ['category' => 'marksheet']) }}"
+                       class="btn btn-sm btn-outline-secondary" target="_blank">
+                        <i class="fas fa-plus mr-1"></i> Create a new design
+                    </a>
+                </div>
             </div>
 
             <div class="form-group">

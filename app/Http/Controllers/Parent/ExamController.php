@@ -7,6 +7,8 @@ use App\Models\Exam;
 use App\Models\ExamSchedule;
 use App\Models\ReportCardSetup;
 use App\Models\Student;
+use App\Services\AdmitCardFallbackService;
+use App\Services\AdmitCardRenderer;
 use App\Services\ExamGateService;
 use App\Services\MarkSheetService;
 use Illuminate\Http\Request;
@@ -114,7 +116,31 @@ class ExamController extends Controller
 
         $setting = $exam->admitCardSetting;
 
-        return view('parent.exams.admit_card', compact('student', 'exam', 'schedule', 'setting'));
+        // Same design the school office prints — one template, three surfaces.
+        $template = app(AdmitCardFallbackService::class)->resolveTemplate($student->school, $setting);
+
+        $renderer = app(AdmitCardRenderer::class);
+
+        // Only the papers this child actually sits — electives they didn't choose
+        // must not appear on the parent's copy of the admit card either.
+        $schedule = $renderer->scheduleForStudent($student, $schedule, $currentSession->academic_session_id);
+
+        $card = $renderer->render(
+            $template->content,
+            $student,
+            $exam,
+            $setting,
+            $schedule,
+            [
+                'class_name'   => optional($currentSession->schoolClass)->name,
+                'section_name' => optional($currentSession->section)->name,
+            ]
+        );
+
+        return view('school.exams.admit_cards.rendered', [
+            'cards' => [$card],
+            'title' => 'Admit Card - ' . $exam->name,
+        ]);
     }
 
     public function showReportCard(ReportCardSetup $setup, MarkSheetService $markSheetService)

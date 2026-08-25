@@ -37,8 +37,8 @@ class LeadController extends Controller
             'stages' => LeadPipelineStage::where('is_active', true)->orderBy('sort_order')->get(),
             'sources' => LeadSource::where('is_active', true)->orderBy('sort_order')->orderBy('name')->get(),
             'staff' => Staff::with('user')->get(),
-            'classes' => SchoolClass::orderBy('name')->get(),
-            'filters' => $request->only(['q', 'stage_id', 'source_id', 'assigned_to', 'school_class_id', 'converted', 'sort', 'dir']),
+            'classes' => SchoolClass::orderedByLevel()->get(),
+            'filters' => $request->only(['q', 'stage_id', 'source_id', 'assigned_to', 'school_class_id', 'converted', 'ready', 'sort', 'dir']),
         ]);
     }
 
@@ -49,7 +49,7 @@ class LeadController extends Controller
     private function filteredLeadsQuery(Request $request)
     {
         $query = AdmissionEnquiry::query()
-            ->with(['leadSource', 'pipelineStage', 'assignedStaff.user', 'schoolClass'])
+            ->with(['leadSource', 'pipelineStage', 'assignedStaff.user', 'schoolClass', 'application'])
             ->withCount('openTasks');
 
         if ($request->filled('q')) {
@@ -75,6 +75,15 @@ class LeadController extends Controller
         }
         if ($request->filled('school_class_id')) {
             $query->where('school_class_id', $request->input('school_class_id'));
+        }
+        // "Ready to admit" — the cached readiness on the application. A lead with
+        // no application row is never ready, so the negative case has to include
+        // the leads that have none at all.
+        if ($request->filled('ready')) {
+            $request->input('ready') === 'yes'
+                ? $query->whereHas('application', fn ($q) => $q->where('completeness_pct', 100))
+                : $query->where(fn ($q) => $q->whereDoesntHave('application')
+                    ->orWhereHas('application', fn ($qq) => $qq->where('completeness_pct', '<', 100)));
         }
         if ($request->filled('converted')) {
             $request->input('converted') === 'yes'
@@ -417,14 +426,17 @@ class LeadController extends Controller
         ]);
     }
 
-    public function show(AdmissionEnquiry $lead)
-    {
+    public function show(
+        AdmissionEnquiry $lead,
+        \App\Services\Lead\LeadConversionPlanner $planner,
+        \App\Services\Lead\LeadDuplicateFinder $duplicates,
+    ) {
         $lead->load([
             'leadSource', 'pipelineStage', 'assignedStaff.user', 'schoolClass',
             'academicSession', 'convertedStudent',
             'activities.user',
             'documents.reviewer', 'documents.requirement',
-            'entranceTest',
+            'entranceTest', 'application',
         ]);
 
         // Checklist for this lead's class (+ the ones with no class scope).
@@ -439,7 +451,35 @@ class LeadController extends Controller
 
         $staff = Staff::with('user')->get();
 
-        return view('school.lead.show', ['lead' => $lead, 'requirements' => $requirements, 'staff' => $staff]);
+        // Named so the Convert CTA can say where the lead will land — schools
+        // rename "Enrolled", and the kind is what conversion actually keys off.
+        $wonStage = LeadPipelineStage::where('kind', LeadPipelineStage::KIND_WON)
+            ->orderBy('sort_order')->first();
+
+        // The application, rendered from the catalogue. Readiness is what decides
+        // whether this lead can be admitted in one click or needs the full form.
+        $appSections = \App\Support\Lead\ApplicationSchema::sections();
+        $appValues = \App\Support\Lead\ApplicationMapper::effective($lead);
+        $readiness = \App\Support\Lead\ApplicationMapper::readiness($lead);
+
+        // Only worth planning a conversion that could actually happen.
+        $conversion = (!$lead->isConverted() && auth()->user()->can('lead.convert'))
+            ? $planner->for(auth()->user()->school, $lead)
+            : null;
+
+        return view('school.lead.show', [
+            'lead' => $lead,
+            'requirements' => $requirements,
+            'staff' => $staff,
+            'wonStage' => $wonStage,
+            'appSections' => $appSections,
+            'appValues' => $appValues,
+            'readiness' => $readiness,
+            'conversion' => $conversion,
+            'admissionPayload' => \App\Support\Lead\ApplicationMapper::toAdmissionPayload($lead),
+            // Other records that look like the same family. Surfaced, never merged.
+            'duplicates' => $lead->isConverted() ? ['leads' => collect(), 'students' => collect()] : $duplicates->for($lead),
+        ]);
     }
 
     /** Assign / reassign the owning counsellor (or clear it) inline. */

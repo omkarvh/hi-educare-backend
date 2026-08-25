@@ -30,10 +30,33 @@ class ClassworkController extends Controller
             ->orderBy('date', 'desc')
             ->paginate(15);
 
+        $classworks->getCollection()->transform(function ($cw) {
+            $cw->setAttribute('attachments', $this->resolveAttachmentUrls($cw->attachments));
+            return $cw;
+        });
+
         return response()->json([
             'success' => true,
             'data' => $classworks
         ]);
+    }
+
+    /**
+     * Turn stored (relative) attachment paths into loadable URLs — public files
+     * get a /storage URL, private ones a signed link — so the app never has to
+     * guess how to build them (and never 404s a private file via /storage/).
+     */
+    private function resolveAttachmentUrls($attachments): array
+    {
+        if (!is_array($attachments)) {
+            return [];
+        }
+
+        return collect($attachments)
+            ->map(fn ($path) => \App\Support\Media::url($path))
+            ->filter()
+            ->values()
+            ->all();
     }
 
     /**
@@ -47,6 +70,7 @@ class ClassworkController extends Controller
         }
 
         $classwork->load(['schoolClass:id,name', 'section:id,name', 'subject:id,name']);
+        $classwork->setAttribute('attachments', $this->resolveAttachmentUrls($classwork->attachments));
 
         return response()->json([
             'success' => true,

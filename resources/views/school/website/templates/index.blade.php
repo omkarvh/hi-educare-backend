@@ -7,11 +7,11 @@
             <h1><i class="fas fa-magic mr-2" style="color:var(--tpl-primary)"></i> Choose a Template</h1>
             <p>Pick a ready-made design — a complete, multi-page website appears instantly. Customise anything afterwards.</p>
         </div>
-        <a href="{{ route('school.website.dashboard') }}" class="btn swb-btn-ghost"><i class="fas fa-arrow-left"></i> Dashboard</a>
     </div>
 @stop
 
 @section('content')
+@include('school.website._tabs', ['activeTab' => 'templates'])
 @include('school.website._flash')
 
 <div class="row">

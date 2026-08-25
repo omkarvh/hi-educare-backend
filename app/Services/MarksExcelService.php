@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Models\ExamMark;
 use App\Models\ExamMarkDistribution;
 use App\Models\Student;
-use App\Models\StudentSession;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -53,16 +52,17 @@ class MarksExcelService
             throw new \RuntimeException('No mark distributions found for this exam/class/subject combination.');
         }
 
-        // Get students in this section for the current session
-        $studentIds = StudentSession::where('academic_session_id', $sessionId)
-            ->where('school_class_id', $classId)
-            ->where('section_id', $sectionId)
-            ->pluck('student_id');
+        // The same population the on-screen marks grid shows, so the template and
+        // the grid can never disagree about who is in the class.
+        $enr = Student::ENROLLMENT_ALIAS;
 
-        $students = Student::whereIn('id', $studentIds)
-            ->where('school_id', $schoolId)
-            ->orderByRaw('CAST(roll_no AS UNSIGNED), roll_no')
-            ->get(['id', 'admission_no', 'roll_no', 'first_name', 'last_name']);
+        $students = Student::onRegister($sessionId)
+            ->withoutExited()
+            ->where('students.school_id', $schoolId)
+            ->where("{$enr}.school_class_id", $classId)
+            ->where("{$enr}.section_id", $sectionId)
+            ->orderByRaw('CAST(students.roll_no AS UNSIGNED), students.roll_no')
+            ->get(['students.id', 'students.admission_no', 'students.roll_no', 'students.first_name', 'students.last_name']);
 
         if ($students->isEmpty()) {
             throw new \RuntimeException('No students found in this section.');

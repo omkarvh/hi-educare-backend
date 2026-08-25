@@ -1,4 +1,5 @@
 @extends('adminlte::page')
+@section('plugins.Select2', true)
 @section('title', 'Manage Fee Assignments')
 @section('content_header')@stop
 
@@ -166,6 +167,16 @@
     $(document).ready(function() {
         const assignUrl = "{{ route('school.assign-fees.store') }}";
         const unassignUrl = "{{ route('school.assign-fees.remove') }}";
+
+        // Searchable Fee Group dropdown — schools can have 100+ groups, so a
+        // plain <select> is impractical to scroll. Select2 adds a type-to-filter
+        // search box over the same options (name + total shown in each label).
+        $('#fee_group_id').select2({
+            theme: 'bootstrap4',
+            width: '100%',
+            placeholder: '-- Select Fee Group --',
+            allowClear: true
+        });
 
         @if($studentsCount > 0)
         var table = tplDataTable('#assign-fees-table', {

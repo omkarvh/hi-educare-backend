@@ -1,7 +1,37 @@
 @extends('adminlte::page')
 @section('title', 'Exam Results')
 @section('content_header')
-    <h3>Exam Results: {{ $exam->title }}</h3>
+<div class="d-flex justify-content-between align-items-center flex-wrap">
+    <h3 class="mb-0">Exam Results: {{ $exam->title }}</h3>
+    <div class="d-flex align-items-center" style="gap:8px;">
+    <a href="{{ route('school.online-exam.manage-exams.analytics', $exam) }}" class="btn btn-sm btn-info">
+        <i class="fas fa-chart-bar mr-1"></i> Analytics
+    </a>
+    @if(($pendingReviewCount ?? 0) > 0)
+        <a href="{{ route('school.online-exam.manage-exams.review', $exam) }}" class="btn btn-sm btn-warning">
+            <i class="fas fa-pen mr-1"></i> Grade {{ $pendingReviewCount }} pending answer(s)
+        </a>
+    @endif
+    <form action="{{ route('school.online-exam.manage-exams.regrade', $exam) }}" method="POST" class="m-0"
+          onsubmit="return confirm('Re-score every attempt from its stored answers and refresh calibration?')">
+        @csrf
+        <button type="submit" class="btn btn-sm btn-outline-secondary">
+            <i class="fas fa-sync-alt mr-1"></i> Re-grade &amp; recalibrate
+        </button>
+    </form>
+    @if($exam->examSettings()->showResultMode() === 'manual')
+        @php $released = $exam->examSettings()->resultsManuallyReleased(); @endphp
+        <form action="{{ route('school.online-exam.manage-exams.publish-results', $exam) }}" method="POST" class="m-0">
+            @csrf
+            <input type="hidden" name="release" value="{{ $released ? '0' : '1' }}">
+            <button type="submit" class="btn btn-sm {{ $released ? 'btn-outline-danger' : 'btn-success' }}">
+                <i class="fas {{ $released ? 'fa-eye-slash' : 'fa-bullhorn' }} mr-1"></i>
+                {{ $released ? 'Hold results' : 'Publish results' }}
+            </button>
+        </form>
+    @endif
+    </div>
+</div>
 @stop
 
 @section('css')
@@ -20,6 +50,76 @@
 @stop
 
 @section('content')
+@include('school.partials._alerts')
+
+{{-- Calibration digest (§3.4e): the questions whose attempt data contradicts
+     their difficulty tag. `suspect` (a probable wrong key) sorts to the top. --}}
+@if(!empty($calibrationDigest))
+    <div class="card card-outline card-warning">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h3 class="card-title mb-0">
+                <i class="fas fa-flask mr-1"></i>
+                Calibration — {{ count($calibrationDigest) }} question(s) behaved unlike their tag
+            </h3>
+            <span class="text-muted small">
+                @foreach(($calibrationSummary ?? []) as $state => $count)
+                    {{ ucwords(str_replace('_', ' ', $state)) }}: {{ $count }}@unless($loop->last) · @endunless
+                @endforeach
+            </span>
+        </div>
+        <div class="card-body p-0">
+            <table class="table table-sm mb-0">
+                <thead>
+                    <tr>
+                        <th>Question</th>
+                        <th style="width:120px;">Tagged</th>
+                        <th style="width:130px;">Evidence</th>
+                        <th style="width:130px;">Suggests</th>
+                        <th style="width:110px;" class="text-right">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($calibrationDigest as $row)
+                        <tr>
+                            <td>
+                                {{ $row['question'] }}
+                                @if($row['state'] === 'suspect')
+                                    <span class="badge badge-danger ml-1" title="Strong students missed this more than weak ones — likely a wrong answer key">Suspect key</span>
+                                @endif
+                            </td>
+                            <td>{{ $row['tagged'] }}</td>
+                            <td class="small text-muted">
+                                @if($row['p_value'] !== null){{ round($row['p_value'] * 100) }}% correct @endif
+                                @if($row['discrimination'] !== null)<br>D&nbsp;{{ number_format($row['discrimination'], 2) }}@endif
+                            </td>
+                            <td>
+                                @if($row['suggested'] && $row['suggested_key'] !== $row['tagged_key'])
+                                    <strong>{{ $row['suggested'] }}</strong>
+                                @else
+                                    <span class="text-muted">—</span>
+                                @endif
+                            </td>
+                            <td class="text-right">
+                                @if($row['suggested_key'] && $row['suggested_key'] !== $row['tagged_key'])
+                                    <form action="{{ route('school.online-exam.manage-exams.calibration.accept', [$exam, $row['id']]) }}"
+                                          method="POST" class="m-0" onsubmit="return confirm('Re-tag this question to {{ $row['suggested'] }}?')">
+                                        @csrf
+                                        <button type="submit" class="btn btn-xs btn-outline-primary">Accept</button>
+                                    </form>
+                                @endif
+                            </td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+        <div class="card-footer text-muted small">
+            Advisory only — accepting re-tags the question's difficulty (recorded in the audit trail). Suspect
+            questions usually mean a wrong answer key: check the key, then Re-grade.
+        </div>
+    </div>
+@endif
+
 <div class="er-grid">
     <div class="er-card c1"><div class="er-val">{{ $attempts->count() }}</div><div class="er-lbl">Total Attempts</div><i class="fas fa-users er-ico"></i></div>
     <div class="er-card c2"><div class="er-val">{{ round($attempts->avg('score'), 2) }}</div><div class="er-lbl">Average Score</div><i class="fas fa-chart-line er-ico"></i></div>

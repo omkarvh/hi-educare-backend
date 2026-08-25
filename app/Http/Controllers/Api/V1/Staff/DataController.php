@@ -24,6 +24,7 @@ class DataController extends Controller
             // Admins can see all classes
             $classes = SchoolClass::where('school_id', $user->school_id)
                 ->with('sections:id,name,school_class_id')
+                ->orderedByLevel()
                 ->get(['id', 'name']);
         } else {
             // Teachers only see their assigned classes/sections
@@ -42,6 +43,7 @@ class DataController extends Controller
                     // Load only the sections the teacher is meant to see
                     $query->whereIn('id', $sectionIds)->select('id', 'name', 'school_class_id');
                 }])
+                ->orderedByLevel()
                 ->get(['id', 'name']);
         }
 

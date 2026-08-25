@@ -16,8 +16,8 @@
 <div class="card-body">
 @if($errors->any())<div class="alert alert-danger"><ul class="mb-0">@foreach($errors->all() as $e)<li>{{ $e }}</li>@endforeach</ul></div>@endif
 <div class="row">
-<div class="col-md-4"><div class="form-group"><label>Class *</label><select name="class_id" class="form-control" required><option value="">Select</option>@foreach($classes as $c)<option value="{{ $c->id }}" {{ old('class_id', $question->class_id ?? '') == $c->id ? 'selected' : '' }}>{{ $c->name }}</option>@endforeach</select></div></div>
-<div class="col-md-4"><div class="form-group"><label>Subject *</label><select name="subject_id" class="form-control" required><option value="">Select</option>@foreach($subjects as $s)<option value="{{ $s->id }}" {{ old('subject_id', $question->subject_id ?? '') == $s->id ? 'selected' : '' }}>{{ $s->name }}</option>@endforeach</select></div></div>
+<div class="col-md-4"><div class="form-group"><label>Class *</label><select name="class_id" id="qpg-class" class="form-control" required><option value="">Select</option>@foreach($classes as $c)<option value="{{ $c->id }}" {{ old('class_id', $question->class_id ?? '') == $c->id ? 'selected' : '' }}>{{ $c->name }}</option>@endforeach</select></div></div>
+<div class="col-md-4"><div class="form-group"><label>Subject *</label><select name="subject_id" id="qpg-subject" class="form-control" required data-subject-dep="qpg-class" data-selected="{{ old('subject_id', $question->subject_id ?? '') }}"><option value="">Select a class first</option></select></div></div>
 <div class="col-md-4"><div class="form-group"><label>Type *</label><select name="question_type" id="qtype" class="form-control" required>@foreach(['mcq'=>'MCQ','true_false'=>'True/False','fill_blank'=>'Fill Blank','very_short'=>'Very Short','short'=>'Short','long'=>'Long','case_study'=>'Case Study','diagram'=>'Diagram','match_column'=>'Match','or'=>'OR'] as $k=>$v)<option value="{{ $k }}" {{ old('question_type', $question->question_type ?? '') == $k ? 'selected' : '' }}>{{ $v }}</option>@endforeach</select></div></div>
 </div>
 <div class="row">
@@ -38,4 +38,7 @@
 <div class="card-footer"><button type="submit" class="btn btn-primary"><i class="fas fa-save mr-1"></i> {{ isset($question) ? 'Update' : 'Save' }}</button></div>
 </form></div>
 @stop
-@section('js')<script>$('#qtype').change(function(){$('#opts').toggle(['mcq','true_false','match_column'].includes($(this).val()));});</script>@stop
+@section('js')
+<script>$('#qtype').change(function(){$('#opts').toggle(['mcq','true_false','match_column'].includes($(this).val()));});</script>
+@include('apps.tools.question-paper-generator.partials._class_subject_js')
+@stop

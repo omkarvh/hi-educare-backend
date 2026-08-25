@@ -135,6 +135,16 @@ class AdmissionEnquiry extends Model implements \OwenIt\Auditing\Contracts\Audit
     {
         return $this->hasOne(\App\Models\Lead\LeadEntranceTest::class, 'admission_enquiry_id');
     }
+
+    /**
+     * The admission application (one per lead) — the full student dataset
+     * collected while the lead is worked, so conversion needs no re-typing.
+     * Read its values through ApplicationMapper, not directly.
+     */
+    public function application()
+    {
+        return $this->hasOne(\App\Models\Lead\LeadApplication::class, 'admission_enquiry_id');
+    }
     
     
     // Helper to get photo URL

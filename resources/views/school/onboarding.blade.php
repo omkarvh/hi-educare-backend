@@ -593,7 +593,7 @@ document.querySelector('[data-save="profile"]').addEventListener('click', functi
 });
 
 /* ── step 3: classes ── */
-const classState = EXISTING_CLASSES.map(c => ({name:c.name, sections:(c.sections && c.sections.length ? c.sections : ['A']), existing:true}));
+const classState = EXISTING_CLASSES.map(c => ({name:c.name, sections:(c.sections && c.sections.length ? c.sections : ['A']), existing:true, sources:new Set(['existing'])}));
 function renderClasses(){
   const wrap = document.getElementById('classList');
   wrap.innerHTML = '';
@@ -616,10 +616,26 @@ function renderClasses(){
     wrap.appendChild(row);
   });
 }
-function addClass(name){
-  name = name.trim();
-  if (!name || classState.some(c => c.name.toLowerCase() === name.toLowerCase())) return;
-  classState.push({name, sections:['A']});
+function findClass(name){
+  const k = name.trim().toLowerCase();
+  return classState.find(c => c.name.trim().toLowerCase() === k);
+}
+/* every class remembers who put it there ('manual', 'existing' or a preset key),
+   so turning a preset off only removes what that preset alone contributed */
+function addClass(name, source){
+  name = (name || '').trim();
+  if (!name) return;
+  const hit = findClass(name);
+  if (hit) { hit.sources.add(source || 'manual'); return; }
+  classState.push({name, sections:['A'], sources:new Set([source || 'manual'])});
+}
+function removeClasses(list, source){
+  (list || []).forEach(name => {
+    const hit = findClass(name);
+    if (!hit) return;
+    hit.sources.delete(source);
+    if (!hit.sources.size) classState.splice(classState.indexOf(hit), 1);
+  });
 }
 (function(){
   const wrap = document.getElementById('classPresets');
@@ -627,13 +643,18 @@ function addClass(name){
     const c = document.createElement('button');
     c.type = 'button'; c.className = 'chip';
     c.innerHTML = '<i class="fas ' + (p.icon || 'fa-layer-group') + '"></i> ' + p.label;
-    c.onclick = () => { c.classList.add('on'); (p.classes || []).forEach(addClass); renderClasses(); };
+    c.onclick = () => {
+      const on = c.classList.toggle('on');
+      if (on) (p.classes || []).forEach(n => addClass(n, key));
+      else removeClasses(p.classes, key);
+      renderClasses();
+    };
     wrap.appendChild(c);
   });
   renderClasses();
 })();
 document.getElementById('classAddBtn').addEventListener('click', () => {
-  addClass(document.getElementById('classCustom').value);
+  addClass(document.getElementById('classCustom').value, 'manual');
   document.getElementById('classCustom').value = '';
   renderClasses();
 });
@@ -647,7 +668,12 @@ document.querySelector('[data-save="classes"]').addEventListener('click', functi
 
 /* ── generic tag list (subjects & fees) ── */
 function tagList(tagsEl, initial){
-  const items = [...initial];
+  /* each entry keeps the set of sources that contributed it ('manual', 'existing'
+     or a preset key) so a preset can be switched off again without wiping
+     entries the user typed, that already exist, or that another preset shares */
+  const items = (initial || []).map(n => ({name:n, sources:new Set(['existing'])}));
+  const key = n => (n || '').trim().toLowerCase();
+  function find(name){ const k = key(name); return items.find(x => key(x.name) === k); }
   function render(){
     tagsEl.innerHTML = '';
     if (!items.length) {
@@ -656,9 +682,9 @@ function tagList(tagsEl, initial){
       tagsEl.appendChild(e);
       return;
     }
-    items.forEach((name, i) => {
+    items.forEach((it, i) => {
       const t = document.createElement('span'); t.className = 'tag-i';
-      t.textContent = name;
+      t.textContent = it.name;
       const x = document.createElement('b'); x.textContent = '×';
       x.onclick = () => { items.splice(i,1); render(); };
       t.appendChild(x);
@@ -667,9 +693,26 @@ function tagList(tagsEl, initial){
   }
   render();
   return {
-    add(name){ name = (name||'').trim(); if (name && !items.some(x => x.toLowerCase() === name.toLowerCase())) { items.push(name); render(); } },
-    addMany(list){ (list||[]).forEach(n => this.add(n)); },
-    all(){ return [...items]; }
+    add(name, source){
+      name = (name || '').trim();
+      if (!name) return;
+      const hit = find(name);
+      if (hit) { hit.sources.add(source || 'manual'); return; }
+      items.push({name, sources:new Set([source || 'manual'])});
+      render();
+    },
+    addMany(list, source){ (list || []).forEach(n => this.add(n, source)); },
+    removeMany(list, source){
+      let changed = false;
+      (list || []).forEach(name => {
+        const hit = find(name);
+        if (!hit) return;
+        hit.sources.delete(source);
+        if (!hit.sources.size) { items.splice(items.indexOf(hit), 1); changed = true; }
+      });
+      if (changed) render();
+    },
+    all(){ return items.map(x => x.name); }
   };
 }
 
@@ -681,12 +724,16 @@ const subjects = tagList(document.getElementById('subjectTags'), EXISTING_SUBJEC
     const c = document.createElement('button');
     c.type = 'button'; c.className = 'chip';
     c.innerHTML = '<i class="fas ' + (p.icon || 'fa-book') + '"></i> ' + p.label;
-    c.onclick = () => { c.classList.add('on'); subjects.addMany(p.subjects); };
+    c.onclick = () => {
+      const on = c.classList.toggle('on');
+      if (on) subjects.addMany(p.subjects, key);
+      else subjects.removeMany(p.subjects, key);
+    };
     wrap.appendChild(c);
   });
 })();
 document.getElementById('subjectAddBtn').addEventListener('click', () => {
-  subjects.add(document.getElementById('subjectCustom').value);
+  subjects.add(document.getElementById('subjectCustom').value, 'manual');
   document.getElementById('subjectCustom').value = '';
 });
 document.querySelector('[data-save="subjects"]').addEventListener('click', function(){
@@ -705,7 +752,10 @@ let selectedGrade = null;
     c.type = 'button'; c.className = 'chip';
     c.innerHTML = '<i class="fas ' + (p.icon || 'fa-award') + '"></i> ' + p.label;
     c.onclick = () => {
+      const wasOn = c.classList.contains('on');
       wrap.querySelectorAll('.chip').forEach(x => x.classList.remove('on'));
+      /* clicking the active scale again clears it — only one scale can be on */
+      if (wasOn) { selectedGrade = null; tbl.innerHTML = ''; return; }
       c.classList.add('on');
       selectedGrade = p.bands || [];
       let html = '<table class="bands"><tr><th>Grade</th><th>Marks range</th><th>Meaning</th></tr>';
@@ -724,12 +774,16 @@ const fees = tagList(document.getElementById('feeTags'), []);
     const c = document.createElement('button');
     c.type = 'button'; c.className = 'chip';
     c.innerHTML = '<i class="fas ' + (p.icon || 'fa-receipt') + '"></i> ' + p.label;
-    c.onclick = () => { c.classList.toggle('on'); if (c.classList.contains('on')) fees.addMany(p.types); };
+    c.onclick = () => {
+      const on = c.classList.toggle('on');
+      if (on) fees.addMany(p.types, key);
+      else fees.removeMany(p.types, key);
+    };
     wrap.appendChild(c);
   });
 })();
 document.getElementById('feeAddBtn').addEventListener('click', () => {
-  fees.add(document.getElementById('feeCustom').value);
+  fees.add(document.getElementById('feeCustom').value, 'manual');
   document.getElementById('feeCustom').value = '';
 });
 document.querySelector('[data-save="essentials"]').addEventListener('click', function(){

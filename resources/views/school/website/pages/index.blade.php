@@ -5,13 +5,13 @@
     <div class="swb-page-head d-flex flex-wrap align-items-center justify-content-between">
         <div><h1><i class="fas fa-file-alt mr-2" style="color:var(--tpl-primary)"></i> Pages</h1><p>Every page on your school website.</p></div>
         <div class="d-flex align-items-center" style="gap:8px">
-            <a href="{{ route('school.website.dashboard') }}" class="btn swb-btn-ghost"><i class="fas fa-arrow-left"></i> Dashboard</a>
             <a href="{{ route('school.website.pages.create') }}" class="btn swb-btn"><i class="fas fa-plus"></i> New Page</a>
         </div>
     </div>
 @stop
 
 @section('content')
+@include('school.website._tabs', ['activeTab' => 'pages'])
 @include('school.website._flash')
 
 <div class="swb-card">

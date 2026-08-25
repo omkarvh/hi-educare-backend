@@ -460,6 +460,7 @@
 
                             <h5 class="section-header mt-4"><i class="fas fa-id-card"></i> Student Admission Numbering</h5>
                             @php $ac = $school->admission_no_config ?? []; @endphp
+                            @include('school.settings._admission-prefix-notice')
                             <div class="alert alert-light border mb-4 py-3">
                                 <strong>Live Preview:</strong>
                                 <span id="admission-preview" class="font-weight-bold text-success ml-2" style="font-family: 'Courier New', monospace; font-size: 18px;">---</span>
@@ -467,8 +468,12 @@
                             <div class="row">
                                 <div class="col-md-6 form-group">
                                     <label>Admission Prefix</label>
-                                    <input type="text" name="admission_prefix" id="admission_prefix" class="form-control" value="{{ old('admission_prefix', $ac['prefix'] ?? '') }}" placeholder="e.g. ADM/">
-                                    <small class="text-muted">Leave blank for no prefix.</small>
+                                    <input type="text" name="admission_prefix" id="admission_prefix" class="form-control" value="{{ old('admission_prefix', $ac['prefix'] ?? '') }}" placeholder="e.g. {{ $school->school_code ?? 'ADM' }}">
+                                    <small class="text-muted">
+                                        Use a prefix unique to your school — your school code works well.
+                                        Admission numbers also generate the student's login, so a prefix keeps
+                                        your logins from clashing with another school's.
+                                    </small>
                                 </div>
                                 <div class="col-md-3 form-group">
                                     <label>Separator</label>
@@ -607,9 +612,45 @@
                             </div>
                             
                             <h5 class="section-header mt-4"><i class="fas fa-fingerprint"></i> Biometric Attendance Settings</h5>
-                            <small class="form-text text-muted mb-3 d-block">Configure how biometric device punches are mapped to Clock-In / Clock-Out. If left empty, the system uses smart fallback (first punch = in, last punch = out).</small>
+                            <small class="form-text text-muted mb-3 d-block">Choose how a punch's Check-In / Check-Out is decided. A device set to "Check-IN only" / "Check-OUT only" on its own page always overrides this.</small>
 
-                            <h6 class="font-weight-bold border-bottom pb-2">Biometric Punch Time Windows</h6>
+                            @php $punchMode = old('biometric_punch_mode', $school->biometric_punch_mode ?? ''); @endphp
+                            <h6 class="font-weight-bold border-bottom pb-2">Punch Direction Mode</h6>
+                            <div class="row">
+                                <div class="col-md-6 form-group">
+                                    <select name="biometric_punch_mode" id="biometric_punch_mode" class="form-control">
+                                        <option value="" {{ $punchMode === '' ? 'selected' : '' }}>Automatic (recommended) — first punch = in, last = out</option>
+                                        <option value="device" {{ $punchMode === 'device' ? 'selected' : '' }}>Device decides — trust the In/Out the machine sends</option>
+                                        <option value="window" {{ $punchMode === 'window' ? 'selected' : '' }}>Time windows — classify by the times below</option>
+                                    </select>
+                                    <small class="form-text text-muted" id="punchModeHint"></small>
+                                </div>
+                            </div>
+
+                            <script>
+                                document.addEventListener('DOMContentLoaded', function () {
+                                    var sel = document.getElementById('biometric_punch_mode');
+                                    var hint = document.getElementById('punchModeHint');
+                                    var heading = document.getElementById('punchWindowsHeading');
+                                    if (!sel) return;
+                                    var hints = {
+                                        '': 'Best for most schools — no operator action needed on the device.',
+                                        'device': 'Operators must press Check-In / Check-Out (F-keys) on the machine; we record exactly what it sends.',
+                                        'window': 'Punches before/after the times below are classified as In/Out.'
+                                    };
+                                    function sync() {
+                                        hint.textContent = hints[sel.value] || '';
+                                        var windowRow = heading ? heading.nextElementSibling : null;
+                                        var dim = sel.value !== 'window';
+                                        if (heading) heading.style.opacity = dim ? '0.5' : '1';
+                                        if (windowRow) { windowRow.style.opacity = dim ? '0.5' : '1'; }
+                                    }
+                                    sel.addEventListener('change', sync);
+                                    sync();
+                                });
+                            </script>
+
+                            <h6 class="font-weight-bold border-bottom pb-2 mt-2" id="punchWindowsHeading">Biometric Punch Time Windows <small class="text-muted font-weight-normal">(used only in Time-windows mode)</small></h6>
                             <div class="row">
                                 <div class="col-md-3 form-group">
                                     <label>Punch In Start</label>
@@ -887,8 +928,22 @@
         $('#receipt-preview').text(preview || '---');
     }
 
+    // A school that has never saved this section has no admission_no_config at
+    // all, and the server then falls through to deriveNextAdmissionNo() — which
+    // issues {SCHOOL_CODE}-ADM-0001, not the bare 0001 this preview would build
+    // from the empty inputs. Showing the real thing matters most here, because
+    // these are exactly the schools whose numbers can clash.
+    const admissionHasConfig = @json(!empty($school->admission_no_config));
+    const schoolCodePrefix = @json(strtoupper(trim((string) ($school->school_code ?? ''))));
+
     function updateAdmissionPreview() {
         const prefix = ($('#admission_prefix').val() || '').trim();
+
+        if (!admissionHasConfig && !prefix) {
+            $('#admission-preview').text((schoolCodePrefix ? schoolCodePrefix + '-' : '') + 'ADM-0001');
+            return;
+        }
+
         const sep = $('#admission_separator').val() || '/';
         const padding = parseInt($('#admission_padding').val()) || 4;
         const nextNum = parseInt($('#admission_next_number').val()) || 1;

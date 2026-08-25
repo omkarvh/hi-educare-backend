@@ -2,30 +2,14 @@
 
 @section('title', 'Biometric Devices')
 
-@section('content_header')
-<div class="d-flex flex-wrap align-items-center justify-content-between bm-page-head">
-    <div>
-        <h3 class="mb-0">Biometric Devices</h3>
-        <small class="text-muted">Manage, monitor & sync your hardware from one place</small>
-    </div>
-    <div class="bm-head-actions">
-        <button class="btn bm-btn-ghost" data-toggle="modal" data-target="#deviceSupportModal">
-            <i class="fas fa-book mr-1"></i> Integration Guide
-        </button>
-        <a href="{{ route('school.biometric.monitoring_logs') }}" class="btn bm-btn-ghost">
-            <i class="fas fa-shield-alt mr-1"></i> Monitoring
-        </a>
-        <a href="{{ route('school.biometric.logs.system') }}" class="btn bm-btn-ghost">
-            <i class="fas fa-terminal mr-1"></i> Agent Logs
-        </a>
-        <a href="{{ route('school.biometric.devices.create') }}" class="btn bm-btn-primary">
-            <i class="fas fa-plus mr-1"></i> Add Device
-        </a>
-    </div>
-</div>
-@stop
+@section('content_header')@stop
 
 @section('content')
+{{-- Monitoring and Agent Logs used to be buttons up here; they are tabs now. --}}
+@include('school.biometric._header', [
+    'activeTab' => 'devices',
+    'headerActions' => view('school.biometric.devices._head_actions')->render(),
+])
 
 @if(session('success'))
     <x-adminlte-alert theme="success" title="Success" dismissable>
@@ -63,7 +47,7 @@
             <div class="bm-mode-icon is-push"><i class="fas fa-cloud-upload-alt"></i></div>
             <div class="bm-mode-text">
                 <strong>Cloud Push</strong>
-                <span>Remote webhook ADMS devices</span>
+                <span>ADMS (iclock) &amp; JSON webhook — no software</span>
             </div>
         </div>
         <div class="bm-mode-card" data-toggle="modal" data-target="#deviceSupportModal" role="button">
@@ -178,6 +162,11 @@
                         <i class="fas fa-sliders-h mr-1"></i> Control Panel
                     </a>
                     <div class="bm-card-actions">
+                        @if($cardType !== 'camera')
+                            <a href="{{ route('school.biometric.devices.enroll', $device->id) }}" class="bm-icon-btn" title="Push Users to Device">
+                                <i class="fas fa-user-plus"></i>
+                            </a>
+                        @endif
                         <a href="{{ route('school.biometric.devices.edit', $device->id) }}" class="bm-icon-btn" title="Edit Configuration">
                             <i class="fas fa-cog"></i>
                         </a>
@@ -213,10 +202,10 @@
                 </div>
                 <div class="modal-body">
 
-                    <!-- Two Integration Modes -->
+                    <!-- Integration Modes -->
                     <div class="callout callout-info">
-                        <h5><i class="fas fa-info-circle mr-1"></i> Two Integration Modes</h5>
-                        <p class="mb-0">This system supports <strong>two modes</strong> to connect biometric devices. Choose based on your device's capability and network setup.</p>
+                        <h5><i class="fas fa-info-circle mr-1"></i> How Devices Connect</h5>
+                        <p class="mb-0">Two ways to connect a fingerprint/face device. <strong>Cloud Push</strong> needs no local software and comes in two protocols: <strong>ADMS (iclock)</strong> — the native, two-way protocol for ZKTeco / eSSL / Realtime — and a <strong>JSON Webhook</strong> for TimeWatch and generic HTTP devices. <strong>Local Agent</strong> is for LAN-only devices that need a PC on site. (IP cameras for AI face recognition are a separate mode.)</p>
                     </div>
 
                     <div class="row">
@@ -268,21 +257,28 @@
                         <div class="col-md-6">
                             <div class="card card-outline card-success shadow-sm h-100">
                                 <div class="card-header bg-success text-white">
-                                    <h5 class="card-title mb-0"><i class="fas fa-cloud-upload-alt mr-1"></i> Mode 2: Push Mode (Webhook)</h5>
+                                    <h5 class="card-title mb-0"><i class="fas fa-cloud-upload-alt mr-1"></i> Mode 2: Cloud Push (No Software)</h5>
                                 </div>
                                 <div class="card-body">
-                                    <p class="text-muted">The device connects <strong>directly to the cloud</strong> via its built-in HTTP push feature. No local agent needed. The device POSTs attendance data to a webhook URL whenever a punch occurs.</p>
+                                    <p class="text-muted">The device connects <strong>directly to the cloud</strong> using its built-in Cloud Server feature — no local PC or agent. It comes in two protocols depending on the brand:</p>
 
-                                    <h6 class="font-weight-bold text-success mt-3 mb-2"><i class="fas fa-check-circle mr-1"></i> Available Features</h6>
-                                    <ul class="list-unstyled mb-0">
+                                    <h6 class="font-weight-bold text-success mt-2 mb-2"><i class="fas fa-bolt mr-1"></i> ADMS / iclock <span class="badge badge-success">Two-way</span></h6>
+                                    <p class="text-muted mb-2" style="font-size:.85rem;">ZKTeco · eSSL · Realtime — the native protocol. Recommended for these brands.</p>
+                                    <ul class="list-unstyled mb-2">
                                         <li class="mb-1"><i class="fas fa-check text-success mr-2"></i> Real-time attendance push</li>
-                                        <li class="mb-1"><i class="fas fa-check text-success mr-2"></i> No local PC/server required</li>
-                                        <li class="mb-1"><i class="fas fa-check text-success mr-2"></i> Works over Internet/4G</li>
-                                        <li class="mb-1"><i class="fas fa-check text-success mr-2"></i> Auto-dedup (5-min cache lock)</li>
-                                        <li class="mb-1"><i class="fas fa-times text-danger mr-2"></i> <span class="text-muted">No remote commands</span></li>
-                                        <li class="mb-1"><i class="fas fa-times text-danger mr-2"></i> <span class="text-muted">No user sync from device</span></li>
-                                        <li class="mb-1"><i class="fas fa-times text-danger mr-2"></i> <span class="text-muted">No template backup</span></li>
+                                        <li class="mb-1"><i class="fas fa-check text-success mr-2"></i> <strong>Push users TO the device</strong> (enroll from the panel)</li>
+                                        <li class="mb-1"><i class="fas fa-check text-success mr-2"></i> Users &amp; fingerprints sync <strong>FROM</strong> the device</li>
+                                        <li class="mb-1"><i class="fas fa-check text-success mr-2"></i> Remote commands + automatic clock sync</li>
+                                        <li class="mb-1"><i class="fas fa-check text-success mr-2"></i> No local PC · works over Internet/4G</li>
                                     </ul>
+
+                                    <h6 class="font-weight-bold text-secondary mt-3 mb-2"><i class="fas fa-code mr-1"></i> JSON Webhook <span class="badge badge-secondary">One-way</span></h6>
+                                    <p class="text-muted mb-2" style="font-size:.85rem;">TimeWatch · Hikvision · any HTTP device that POSTs JSON.</p>
+                                    <ul class="list-unstyled mb-0">
+                                        <li class="mb-1"><i class="fas fa-check text-success mr-2"></i> Real-time attendance push · no local PC</li>
+                                        <li class="mb-1"><i class="fas fa-times text-danger mr-2"></i> <span class="text-muted">One-way — can't push users to the device</span></li>
+                                    </ul>
+                                    <p class="text-muted mt-2 mb-0" style="font-size:.8rem;"><i class="fas fa-shield-alt mr-1"></i> Smart dedup keeps a real check-in + check-out but drops accidental double-taps. Optional per-device IP allowlist for security.</p>
 
                                     <hr>
                                     <h6 class="font-weight-bold text-dark mt-2 mb-2"><i class="fas fa-microchip mr-1"></i> Supported Devices</h6>
@@ -292,11 +288,12 @@
                                                 <tr><th>Brand</th><th>Models</th><th>Protocol</th></tr>
                                             </thead>
                                             <tbody>
-                                                <tr><td><strong>ZKTeco</strong></td><td>SpeedFace V5L, ProFace X, G4 (with ADMS firmware)</td><td>HTTP Push / ADMS</td></tr>
-                                                <tr><td><strong>eSSL / TimeWatch</strong></td><td>Silk FP-101TA, Silk Bio-101TC, iClock990 (Push firmware)</td><td>HTTP Push</td></tr>
-                                                <tr><td><strong>Realtime</strong></td><td>RS-405 (with push firmware), T502F (push)</td><td>HTTP Push</td></tr>
-                                                <tr><td><strong>Hikvision</strong></td><td>DS-K1T341, DS-K1T671, MinMoe series</td><td>HTTP/ISAPI Push</td></tr>
-                                                <tr><td><strong>Any HTTP Device</strong></td><td>Any device that supports custom webhook URL push</td><td>Custom HTTP POST</td></tr>
+                                                <tr><td><strong>ZKTeco</strong></td><td>K40, SpeedFace V5L, ProFace X, G4, iClock series (ADMS firmware)</td><td>ADMS (iclock)</td></tr>
+                                                <tr><td><strong>eSSL</strong></td><td>X990, Silk Bio-101TC, iClock990 (Cloud/ADMS)</td><td>ADMS (iclock)</td></tr>
+                                                <tr><td><strong>Realtime</strong></td><td>RS-405, T502F (ADMS firmware)</td><td>ADMS (iclock)</td></tr>
+                                                <tr><td><strong>TimeWatch</strong></td><td>Cloud push models with a Push URL setting</td><td>JSON Webhook</td></tr>
+                                                <tr><td><strong>Hikvision</strong></td><td>DS-K1T341, DS-K1T671, MinMoe series</td><td>JSON / ISAPI</td></tr>
+                                                <tr><td><strong>Any HTTP Device</strong></td><td>Any device that can POST JSON to a custom URL</td><td>JSON Webhook</td></tr>
                                             </tbody>
                                         </table>
                                     </div>
@@ -318,19 +315,20 @@
                             <thead class="bg-dark text-white">
                                 <tr>
                                     <th>Feature</th>
-                                    <th class="text-center"><i class="fas fa-desktop mr-1"></i> Agent Sync</th>
-                                    <th class="text-center"><i class="fas fa-cloud mr-1"></i> Push Mode</th>
+                                    <th class="text-center"><i class="fas fa-desktop mr-1"></i> Local Agent</th>
+                                    <th class="text-center"><i class="fas fa-bolt mr-1"></i> Cloud · ADMS</th>
+                                    <th class="text-center"><i class="fas fa-code mr-1"></i> Cloud · JSON</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                <tr><td>Local PC/Server Required</td><td class="text-center"><span class="badge badge-warning">Yes</span></td><td class="text-center"><span class="badge badge-success">No</span></td></tr>
-                                <tr><td>Internet on Device</td><td class="text-center"><span class="badge badge-success">Not Required</span></td><td class="text-center"><span class="badge badge-warning">Required</span></td></tr>
-                                <tr><td>Log Sync</td><td class="text-center"><span class="badge badge-success">✓</span></td><td class="text-center"><span class="badge badge-success">✓</span></td></tr>
-                                <tr><td>Remote Commands</td><td class="text-center"><span class="badge badge-success">✓</span></td><td class="text-center"><span class="badge badge-danger">✗</span></td></tr>
-                                <tr><td>User Sync & Mapping</td><td class="text-center"><span class="badge badge-success">✓</span></td><td class="text-center"><span class="badge badge-danger">✗</span></td></tr>
-                                <tr><td>Template Backup/Restore</td><td class="text-center"><span class="badge badge-success">✓</span></td><td class="text-center"><span class="badge badge-danger">✗</span></td></tr>
-                                <tr><td>Setup Complexity</td><td class="text-center"><span class="badge badge-warning">Medium</span></td><td class="text-center"><span class="badge badge-success">Easy</span></td></tr>
-                                <tr><td>Best For</td><td class="text-center"><small>Full control, LAN-connected devices</small></td><td class="text-center"><small>Remote sites, cloud-first setups</small></td></tr>
+                                <tr><td>Local PC/Server Required</td><td class="text-center"><span class="badge badge-warning">Yes</span></td><td class="text-center"><span class="badge badge-success">No</span></td><td class="text-center"><span class="badge badge-success">No</span></td></tr>
+                                <tr><td>Attendance Log Sync</td><td class="text-center"><span class="badge badge-success">✓</span></td><td class="text-center"><span class="badge badge-success">✓</span></td><td class="text-center"><span class="badge badge-success">✓</span></td></tr>
+                                <tr><td>Push Users TO Device</td><td class="text-center"><span class="badge badge-success">✓</span></td><td class="text-center"><span class="badge badge-success">✓</span></td><td class="text-center"><span class="badge badge-danger">✗</span></td></tr>
+                                <tr><td>User Sync FROM Device</td><td class="text-center"><span class="badge badge-success">✓</span></td><td class="text-center"><span class="badge badge-success">✓</span></td><td class="text-center"><span class="badge badge-danger">✗</span></td></tr>
+                                <tr><td>Remote Commands / Time Sync</td><td class="text-center"><span class="badge badge-success">✓</span></td><td class="text-center"><span class="badge badge-success">✓</span></td><td class="text-center"><span class="badge badge-danger">✗</span></td></tr>
+                                <tr><td>Fingerprint Backup</td><td class="text-center"><span class="badge badge-success">✓</span></td><td class="text-center"><span class="badge badge-success">✓</span></td><td class="text-center"><span class="badge badge-danger">✗</span></td></tr>
+                                <tr><td>Setup Complexity</td><td class="text-center"><span class="badge badge-warning">Medium</span></td><td class="text-center"><span class="badge badge-success">Easy</span></td><td class="text-center"><span class="badge badge-success">Easy</span></td></tr>
+                                <tr><td>Best For</td><td class="text-center"><small>LAN-only devices</small></td><td class="text-center"><small>ZKTeco / eSSL / Realtime</small></td><td class="text-center"><small>TimeWatch / generic HTTP</small></td></tr>
                             </tbody>
                         </table>
                     </div>
@@ -355,12 +353,12 @@
                         <div class="col-md-6">
                             <div class="card bg-light shadow-sm">
                                 <div class="card-body py-3">
-                                    <h6 class="font-weight-bold text-success"><i class="fas fa-thumbs-up mr-1"></i> Choose Push Mode When:</h6>
+                                    <h6 class="font-weight-bold text-success"><i class="fas fa-thumbs-up mr-1"></i> Choose Cloud Push When: <span class="badge badge-success">Recommended</span></h6>
                                     <ul class="mb-0 small">
-                                        <li>No local PC available or device is at a remote site</li>
-                                        <li>Device has Wi-Fi/4G internet access</li>
-                                        <li>You only need <strong>attendance logging</strong></li>
-                                        <li>You want the <strong>simplest setup</strong> with zero maintenance</li>
+                                        <li>No local PC available, or the device is at a remote site</li>
+                                        <li>Device has Wi-Fi / LAN with internet access</li>
+                                        <li>You have a ZKTeco / eSSL / Realtime device → use <strong>ADMS</strong> for full two-way (punches + push users + time sync)</li>
+                                        <li>You want the <strong>simplest setup</strong> with zero local maintenance</li>
                                     </ul>
                                 </div>
                             </div>

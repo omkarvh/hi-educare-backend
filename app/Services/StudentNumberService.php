@@ -19,7 +19,9 @@ class StudentNumberService
      * which is called only when the student is actually saved.
      *
      * This prevents number gaps when users click "Auto" multiple times
-     * or refresh the page without saving.
+     * or refresh the page without saving. It does skip numbers already used in
+     * this school, so the preview is never a number that is certain to be
+     * rejected at submit.
      */
     public function generateAdmissionNo(School $school, ?Carbon $admissionDate = null): string
     {
@@ -37,8 +39,24 @@ class StudentNumberService
         // Determine the next number WITHOUT incrementing
         $nextNumber = max(1, (int)($config['next_number'] ?? 1));
 
-        // Build the formatted number
-        return $this->formatAdmissionNo($config, $nextNumber, $currentSessionName, $admissionDate);
+        $admissionNo = $this->formatAdmissionNo($config, $nextNumber, $currentSessionName, $admissionDate);
+
+        // Skip past numbers that are already taken. The counter can lag reality
+        // (manual entries, a stale next_number), and handing the admin a number
+        // that is guaranteed to fail at submit is the exact friction this form is
+        // trying to remove. Bounded so a bad config can never spin forever.
+        $attempts = 0;
+        while ($attempts < 1000
+            && \App\Models\Student::where('school_id', $school->id)
+                ->where('admission_no', $admissionNo)
+                ->exists()
+        ) {
+            $nextNumber++;
+            $attempts++;
+            $admissionNo = $this->formatAdmissionNo($config, $nextNumber, $currentSessionName, $admissionDate);
+        }
+
+        return $admissionNo;
     }
 
     /**
@@ -135,6 +153,14 @@ class StudentNumberService
     /**
      * Derive the next admission number from existing DB records when no config exists.
      * Finds the max numeric suffix across all admission numbers for this school.
+     *
+     * The number carries the school's own code, exactly like ChallanNumberService,
+     * InventoryInvoiceNumberService and SequentialNumberService do. Without it
+     * this method returned a bare `ADM-0001` for EVERY unconfigured school on the
+     * platform — and since `students.admission_no` is globally unique and the
+     * student login is derived from it, the second school to admit anyone hit a
+     * raw database error. This is the collision at the root of the whole
+     * admission-form friction; see the plan.
      */
     private function deriveNextAdmissionNo(School $school): string
     {
@@ -152,7 +178,18 @@ class StudentNumberService
             }
         }
 
-        return 'ADM-' . str_pad((string)($maxNumber + 1), 4, '0', STR_PAD_LEFT);
+        return $this->schoolCodeSegment($school) . 'ADM-' . str_pad((string)($maxNumber + 1), 4, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * The school's identifying prefix segment, or '' when it has no code at all.
+     * Same fallback chain the other numbering services use.
+     */
+    public function schoolCodeSegment(School $school): string
+    {
+        $code = trim((string) ($school->school_code ?? $school->short_name ?? ''));
+
+        return $code === '' ? '' : strtoupper($code) . '-';
     }
 
     /**

@@ -20,9 +20,32 @@ class QPGQuestionController extends Controller
 
     public function index(Request $request): View
     {
-        $classes = SchoolClass::orderBy('name')->get();
+        // The index is a FILTER (default "All Subjects"), so it keeps the full
+        // subject list rather than the class-dependent narrowing the create/edit
+        // forms use.
+        $classes = SchoolClass::orderedByLevel()->get();
         $subjects = Subject::orderBy('name')->get();
         return view('apps.tools.question-paper-generator.questions.index', compact('classes', 'subjects'));
+    }
+
+    /**
+     * Classes with their per-class subjects (class_subject pivot), plus a
+     * { classId: [{id,name}] } map for the dependent Subject dropdown — so a
+     * Subject select only ever shows the chosen class's subjects.
+     *
+     * @return array{0:\Illuminate\Support\Collection,1:\Illuminate\Support\Collection}
+     */
+    private function classesWithSubjects(): array
+    {
+        $classes = SchoolClass::orderedByLevel()
+            ->with(['subjects' => fn ($q) => $q->orderBy('name')])
+            ->get();
+
+        $map = $classes->mapWithKeys(fn ($c) => [
+            $c->id => $c->subjects->map(fn ($s) => ['id' => $s->id, 'name' => $s->name])->values(),
+        ]);
+
+        return [$classes, $map];
     }
 
     public function getData(Request $request): JsonResponse
@@ -33,9 +56,8 @@ class QPGQuestionController extends Controller
 
     public function create(): View
     {
-        $classes = SchoolClass::orderBy('name')->get();
-        $subjects = Subject::orderBy('name')->get();
-        return view('apps.tools.question-paper-generator.questions.create', compact('classes', 'subjects'));
+        [$classes, $classSubjects] = $this->classesWithSubjects();
+        return view('apps.tools.question-paper-generator.questions.create', compact('classes', 'classSubjects'));
     }
 
     public function store(Request $request): RedirectResponse
@@ -66,9 +88,8 @@ class QPGQuestionController extends Controller
     public function edit(QpQuestion $question): View
     {
         $question->load('options');
-        $classes = SchoolClass::orderBy('name')->get();
-        $subjects = Subject::orderBy('name')->get();
-        return view('apps.tools.question-paper-generator.questions.create', compact('question', 'classes', 'subjects'));
+        [$classes, $classSubjects] = $this->classesWithSubjects();
+        return view('apps.tools.question-paper-generator.questions.create', compact('question', 'classes', 'classSubjects'));
     }
 
     public function update(Request $request, QpQuestion $question): RedirectResponse

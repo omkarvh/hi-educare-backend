@@ -104,6 +104,26 @@
     <div>
         <a href="{{ route('school.front-office.visitor-logs.create') }}" class="btn tpl-btn-primary d-none d-md-inline-block"><i class="fas fa-plus mr-2"></i> New Visitor</a>
     </div>
+    @elseif(($activeTab ?? '') == 'gate-passes')
+    <div>
+        @can('frontoffice.gatepass.verify')
+        <a href="{{ route('school.front-office.gate-passes.gate') }}" target="_blank" class="btn tpl-btn-ghost d-none d-md-inline-block mr-1"><i class="fas fa-qrcode mr-2"></i> Gate Terminal</a>
+        @endcan
+        @can('frontoffice.gatepass.manage')
+        <a href="{{ route('school.front-office.gate-passes.create') }}" class="btn tpl-btn-primary d-none d-md-inline-block"><i class="fas fa-plus mr-2"></i> Issue Gate Pass</a>
+        <a href="{{ route('school.front-office.gate-passes.create') }}" class="btn tpl-btn-primary btn-sm d-md-none"><i class="fas fa-plus"></i></a>
+        @endcan
+    </div>
+    @elseif(($activeTab ?? '') == 'campus-workers')
+    <div>
+        @can('frontoffice.worker.view')
+        <a href="{{ route('school.front-office.campus-workers.logs') }}" class="btn tpl-btn-ghost d-none d-md-inline-block mr-1"><i class="fas fa-clipboard-list mr-2"></i> In/Out Log</a>
+        @endcan
+        @can('frontoffice.worker.manage')
+        <a href="{{ route('school.front-office.campus-workers.create') }}" class="btn tpl-btn-primary d-none d-md-inline-block"><i class="fas fa-plus mr-2"></i> Register Worker</a>
+        <a href="{{ route('school.front-office.campus-workers.create') }}" class="btn tpl-btn-primary btn-sm d-md-none"><i class="fas fa-plus"></i></a>
+        @endcan
+    </div>
     @elseif(($activeTab ?? '') == 'complaints')
     <div>
         <a href="{{ route('school.front-office.complaints.create') }}" class="btn tpl-btn-primary d-none d-md-inline-block"><i class="fas fa-plus mr-2"></i> Log Complaint</a>
@@ -133,6 +153,16 @@
     @can('frontoffice.visitor.manage')
     <a href="{{ route('school.front-office.visitor-logs.index') }}" class="front-tab {{ ($activeTab ?? '') == 'visitor-logs' ? 'active' : '' }}">
         <i class="fas fa-book mr-1"></i> Visitor Book
+    </a>
+    @endcan
+    @can('frontoffice.gatepass.view')
+    <a href="{{ route('school.front-office.gate-passes.index') }}" class="front-tab {{ ($activeTab ?? '') == 'gate-passes' ? 'active' : '' }}">
+        <i class="fas fa-door-open mr-1"></i> Gate Passes
+    </a>
+    @endcan
+    @can('frontoffice.worker.view')
+    <a href="{{ route('school.front-office.campus-workers.index') }}" class="front-tab {{ ($activeTab ?? '') == 'campus-workers' ? 'active' : '' }}">
+        <i class="fas fa-hard-hat mr-1"></i> Campus Workers
     </a>
     @endcan
     @can('frontoffice.complaint.manage')

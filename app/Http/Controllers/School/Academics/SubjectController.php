@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\School\Academics;
 
 use App\Http\Controllers\Controller;
+use App\Models\SchoolClass;
 use App\Models\Subject; // Make sure this is imported
 use Illuminate\Http\Request;
 use Yajra\DataTables\Facades\DataTables;
@@ -17,6 +18,10 @@ class SubjectController extends Controller
         if ($request->ajax()) {
             $query = Subject::query();
 
+            // Map class id → name once so the per-row "Available For" cell never
+            // fires a query inside the loop.
+            $classNames = SchoolClass::orderedByLevel()->pluck('name', 'id');
+
             return DataTables::of($query)
                 ->addIndexColumn()
                 ->editColumn('type', function ($row) {
@@ -24,6 +29,23 @@ class SubjectController extends Controller
                         return '<span class="badge badge-warning">Elective</span>';
                     }
                     return '<span class="badge badge-success">Compulsory</span>';
+                })
+                ->addColumn('available_for', function ($row) use ($classNames) {
+                    $ids = $row->applicable_class_ids;
+
+                    // Empty = available everywhere (the default).
+                    if (empty($ids)) {
+                        return '<span class="badge badge-light border text-muted">All ' . e(terms('class', lower: true)) . '</span>';
+                    }
+
+                    $chips = collect($ids)
+                        ->map(fn ($id) => $classNames[$id] ?? null)
+                        ->filter()
+                        ->map(fn ($name) => '<span class="badge badge-info mr-1 mb-1">' . e($name) . '</span>');
+
+                    return $chips->isEmpty()
+                        ? '<span class="text-muted">—</span>'
+                        : $chips->implode(' ');
                 })
                 ->addColumn('actions', function ($row) {
                     $btn = '<a href="' . route('school.subjects.edit', $row->id) . '" class="btn btn-xs btn-info mr-1">Edit</a>';
@@ -34,7 +56,7 @@ class SubjectController extends Controller
                             </form>';
                     return $btn;
                 })
-                ->rawColumns(['type', 'actions'])
+                ->rawColumns(['type', 'available_for', 'actions'])
                 ->make(true);
         }
 
@@ -46,7 +68,9 @@ class SubjectController extends Controller
      */
     public function create()
     {
-        return view('school.academics.subjects.create');
+        $classes = SchoolClass::orderedByLevel()->get();
+
+        return view('school.academics.subjects.create', compact('classes'));
     }
 
     /**
@@ -59,9 +83,14 @@ class SubjectController extends Controller
             'subject_code' => 'nullable|string|max:50',
             'type' => 'required|in:compulsory,elective',
             'elective_group_name' => 'nullable|required_if:type,elective|string|max:255',
+            'applicable_class_ids' => 'nullable|array',
+            'applicable_class_ids.*' => 'integer|exists:school_classes,id',
         ]);
 
-        Subject::create($request->only(['name', 'subject_code', 'type', 'elective_group_name']));
+        $data = $request->only(['name', 'subject_code', 'type', 'elective_group_name']);
+        $data['applicable_class_ids'] = $this->normalizeApplicableClasses($request);
+
+        Subject::create($data);
 
         return redirect()->route('school.subjects.index')->with('success', term('subject') . ' created successfully.');
     }
@@ -79,7 +108,9 @@ class SubjectController extends Controller
      */
     public function edit(Subject $subject)
     {
-        return view('school.academics.subjects.edit', compact('subject'));
+        $classes = SchoolClass::orderedByLevel()->get();
+
+        return view('school.academics.subjects.edit', compact('subject', 'classes'));
     }
 
     /**
@@ -93,11 +124,33 @@ class SubjectController extends Controller
             'subject_code' => 'nullable|string|max:50',
             'type' => 'required|in:compulsory,elective',
             'elective_group_name' => 'nullable|required_if:type,elective|string|max:255',
+            'applicable_class_ids' => 'nullable|array',
+            'applicable_class_ids.*' => 'integer|exists:school_classes,id',
         ]);
 
-        $subject->update($request->only(['name', 'subject_code', 'type', 'elective_group_name']));
+        $data = $request->only(['name', 'subject_code', 'type', 'elective_group_name']);
+        $data['applicable_class_ids'] = $this->normalizeApplicableClasses($request);
+
+        $subject->update($data);
 
         return redirect()->route('school.subjects.index')->with('success', term('subject') . ' updated successfully.');
+    }
+
+    /**
+     * Turn the submitted class checkboxes into a clean array of ints, or NULL
+     * when none are ticked (NULL = available to all classes). Kept private so
+     * store() and update() share exactly one normalisation rule.
+     */
+    private function normalizeApplicableClasses(Request $request): ?array
+    {
+        $ids = collect($request->input('applicable_class_ids', []))
+            ->map(fn ($v) => (int) $v)
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        return empty($ids) ? null : $ids;
     }
 
     /**

@@ -259,6 +259,41 @@ class NotificationTemplateSeeder extends Seeder
                 ],
             ],
 
+            'lead_application_request' => [
+                'email' => [
+                    'subject' => 'Complete your admission application — {{school_name}}',
+                    'body'    => "Dear Parent,
+
+We still need a few details to process the admission application for {{student_name}}.
+
+Application No: {{application_no}}
+
+Please complete it here: {{link}}
+
+You will be asked for your application number and the mobile number you applied with. You can save part of it and come back later.
+
+Thank you,
+{{school_name}}",
+                ],
+                'sms' => [
+                    'body' => 'Please complete the admission application for {{student_name}}. App No: {{application_no}}. {{link}} - {{school_short_name}}',
+                ],
+                'whatsapp' => [
+                    'provider' => 'sendwapi',
+                    'body'     => "📝 *Complete Your Admission Application*
+
+Dear Parent,
+We still need a few details for *{{student_name}}*.
+
+🔗 {{link}}
+🔢 *Application No:* {{application_no}}
+
+You'll need the mobile number you applied with. You can save and come back later.
+
+- {{school_name}}",
+                ],
+            ],
+
             'live_class_start' => [
                 'email' => [
                     'subject' => 'Live Class Reminder: {{topic}} at {{time}}',

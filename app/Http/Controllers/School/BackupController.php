@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\School;
 
 use App\Http\Controllers\Controller;
+use App\Models\SchoolBackupDestination;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Storage;
@@ -41,7 +42,10 @@ class BackupController extends Controller
             session()->flash('error', 'Could not read backup directory: ' . $e->getMessage());
         }
 
-        return view('school.backups.index', compact('backups'));
+        // Per-school off-site destinations (R2 / B2 / Telegram). Scoped by BelongsToSchool.
+        $destinations = SchoolBackupDestination::orderBy('label')->get();
+
+        return view('school.backups.index', compact('backups', 'destinations'));
     }
 
     /**

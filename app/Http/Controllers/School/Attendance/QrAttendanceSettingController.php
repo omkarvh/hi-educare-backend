@@ -36,7 +36,9 @@ class QrAttendanceSettingController extends Controller
             'require_signed_token'  => 'nullable|boolean',
             'allowed_formats'       => 'nullable|array',
             'allowed_formats.*'     => 'in:QR_CODE,CODE_128',
-            'scan_cooldown_seconds' => 'nullable|integer|min:0|max:60',
+            // Minimum 1s: the server-side double-scan guard is skipped entirely when
+            // the cooldown is 0, which lets one card mark IN then OUT in the same second.
+            'scan_cooldown_seconds' => 'nullable|integer|min:1|max:60',
             'enabled'               => 'nullable|boolean',
         ]);
 

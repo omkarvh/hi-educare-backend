@@ -2,6 +2,7 @@
 namespace App\Http\Controllers\School;
 
 use App\Http\Controllers\Controller;
+use App\Support\AdminMenuCache;
 use Illuminate\Http\Request;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -46,7 +47,13 @@ class RoleController extends Controller
         $role = Role::create(['name' => $request->name]);
         $role->syncPermissions($request->permissions);
 
-        return redirect()->route('school.roles.index')->with('success', 'Role created successfully.');
+        // A new role has no rows in role_menu_structure, so its sidebar is
+        // derived from these permissions (RoleMenuPayload's fallback). That
+        // payload is cached per role, so any permission change must invalidate it.
+        AdminMenuCache::bump();
+
+        return redirect()->route('school.roles.index')
+            ->with('success', 'Role created successfully. Its menu is built from the permissions you selected — a superadmin can fine-tune the layout in Settings > Menu Builder.');
     }
 
     public function edit(Role $role)
@@ -78,6 +85,9 @@ class RoleController extends Controller
             $role->update(['name' => $request->name]);
             $role->syncPermissions($request->permissions);
         }
+
+        // Permission-derived sidebars are cached per role — see store().
+        AdminMenuCache::bump();
 
         return redirect()->route('school.roles.index')->with('success', 'Role updated successfully.');
     }

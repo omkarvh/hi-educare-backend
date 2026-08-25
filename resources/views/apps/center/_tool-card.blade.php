@@ -13,25 +13,18 @@
     ];
     $iconGradient = $gradients[$tool->category] ?? 'linear-gradient(135deg, #6c757d, #495057)';
 
-    // Icon mapping for better visuals
-    $iconMap = [
-        'question_paper_generator'       => 'fas fa-file-alt',
-        'at_risk_detector'               => 'fas fa-exclamation-triangle',
-        'student_360'                     => 'fas fa-user-circle',
-        'seating_arrangement'            => 'fas fa-th-large',
-        'data_import_export'             => 'fas fa-exchange-alt',
-        'result_analysis'                => 'fas fa-chart-pie',
-        'syllabus_completion_tracker'    => 'fas fa-tasks',
-        'lesson_plan_builder'            => 'fas fa-book-reader',
-        'event_calendar'                 => 'fas fa-calendar-alt',
-    ];
-    $displayIcon = $iconMap[$tool->key] ?? $tool->icon;
+    // The registry row is the source of truth for the icon. A blade-side
+    // override map used to sit here, but three of its keys
+    // (seating_arrangement, syllabus_completion_tracker, event_calendar)
+    // matched no tool key and the rest merely restated the database value.
+    $displayIcon = $tool->icon;
 @endphp
 
 <div class="col-lg-4 col-md-6 col-sm-12 mb-4 app-card-wrapper"
      data-name="{{ $tool->name }}"
      data-desc="{{ $tool->description }}"
-     data-category="{{ $tool->category }}">
+     data-category="{{ $tool->category }}"
+     data-status="{{ $tool->status }}">
 
     <div class="app-tool-card card h-100 {{ $isComingSoon ? 'is-coming-soon' : '' }}">
         <div class="card-body text-center d-flex flex-column px-4 pt-4 pb-3">
@@ -55,13 +48,19 @@
                 @if($badge)
                     @php
                         $badgeStyle = match($badge['label'] ?? '') {
-                            'New'   => 'badge-new',
-                            'Beta'  => 'badge-beta',
-                            default => 'badge-coming',
+                            'New'     => 'badge-new',
+                            'Beta'    => 'badge-beta',
+                            'Popular' => 'badge-popular',
+                            default   => 'badge-coming',
+                        };
+                        $badgeIcon = match($badge['label'] ?? '') {
+                            'New'     => 'fas fa-star',
+                            'Popular' => 'fas fa-fire',
+                            default   => null,
                         };
                     @endphp
                     <span class="app-status-badge {{ $badgeStyle }}">
-                        @if($badge['label'] === 'New')<i class="fas fa-sparkles mr-1" style="font-size:9px;"></i>@endif
+                        @if($badgeIcon)<i class="{{ $badgeIcon }} mr-1" style="font-size:9px;"></i>@endif
                         {{ $badge['label'] }}
                     </span>
                 @endif

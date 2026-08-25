@@ -39,6 +39,126 @@
     </div>
 @endif
 
+{{-- ── Timetable ──
+     When this route actually runs. Without at least one schedule the driver app
+     has no "today" list, so a driver pressing Start gets a trip with no route
+     attached and nothing can be measured against a planned time. --}}
+<div class="tpl-card no-hover tpl-form mb-3">
+    <div class="tpl-card-head">
+        <h5 class="tpl-card-title"><i class="fas fa-clock"></i> Timetable</h5>
+        <div class="tpl-card-chips">
+            <span class="tpl-chip {{ $route->schedules->count() ? 'is-green' : 'is-amber' }}">
+                {{ $route->schedules->count() ?: 'No' }} run{{ $route->schedules->count() == 1 ? '' : 's' }} configured
+            </span>
+        </div>
+    </div>
+
+    @if($route->schedules->isEmpty())
+        <div class="tpl-card-body pb-0">
+            <div class="tpl-banner is-warning">
+                <i class="fas fa-info-circle"></i>
+                Add at least one run so drivers see this route in the app and late starts can be spotted.
+            </div>
+        </div>
+    @else
+        <div class="table-responsive">
+            <table class="table tpl-table mb-0">
+                <thead>
+                    <tr>
+                        <th>Run</th>
+                        <th>Direction</th>
+                        <th>Starts</th>
+                        <th>Ends</th>
+                        <th>Days</th>
+                        <th>Status</th>
+                        <th class="text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                @foreach($route->schedules as $schedule)
+                    <tr>
+                        <td class="font-weight-bold">{{ $schedule->displayLabel() }}</td>
+                        <td>{{ \App\Models\VehicleTrip::DIRECTIONS[$schedule->direction] ?? $schedule->direction }}</td>
+                        <td>{{ \Carbon\Carbon::parse($schedule->start_time)->format('h:i A') }}</td>
+                        <td>{{ $schedule->end_time ? \Carbon\Carbon::parse($schedule->end_time)->format('h:i A') : '—' }}</td>
+                        <td>
+                            @if(blank($schedule->days_of_week))
+                                <span class="text-muted">Every working day</span>
+                            @else
+                                {{ collect($schedule->days_of_week)->map(fn ($d) => ucfirst($d))->implode(', ') }}
+                            @endif
+                        </td>
+                        <td>
+                            <span class="tpl-chip {{ $schedule->is_active ? 'is-green' : 'is-muted' }}">
+                                {{ $schedule->is_active ? 'Active' : 'Paused' }}
+                            </span>
+                        </td>
+                        <td class="text-right">
+                            <form action="{{ route('school.transport.schedules.destroy', $schedule) }}" method="POST"
+                                  onsubmit="return confirm('Remove this run? Past trips recorded against it are kept.');">
+                                @csrf
+                                @method('DELETE')
+                                <button type="submit" class="tpl-icon-btn is-danger" title="Remove run">
+                                    <i class="fas fa-trash"></i>
+                                </button>
+                            </form>
+                        </td>
+                    </tr>
+                @endforeach
+                </tbody>
+            </table>
+        </div>
+    @endif
+
+    <form action="{{ route('school.transport.routes.schedules.store', $route) }}" method="POST">
+        @csrf
+        <div class="tpl-card-body">
+            <div class="row">
+                <div class="form-group col-md-3">
+                    <label>Run name</label>
+                    <input type="text" name="label" class="form-control" placeholder="Morning Pickup" maxlength="60">
+                </div>
+                <div class="form-group col-md-2">
+                    <label>Direction <span class="text-danger">*</span></label>
+                    <select name="direction" class="form-control custom-select" required>
+                        @foreach(\App\Models\VehicleTrip::DIRECTIONS as $value => $label)
+                            <option value="{{ $value }}">{{ $label }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="form-group col-md-2">
+                    <label>Starts at <span class="text-danger">*</span></label>
+                    <input type="time" name="start_time" class="form-control" required>
+                </div>
+                <div class="form-group col-md-2">
+                    <label>Ends at</label>
+                    <input type="time" name="end_time" class="form-control">
+                </div>
+                <div class="form-group col-md-3">
+                    <label>Runs on</label>
+                    <div class="d-flex flex-wrap" style="gap:10px;">
+                        @foreach(\App\Models\TransportRouteSchedule::DAYS as $day)
+                            <label class="mb-0" style="font-weight:400;font-size:12px;">
+                                <input type="checkbox" name="days_of_week[]" value="{{ $day }}"> {{ ucfirst($day) }}
+                            </label>
+                        @endforeach
+                    </div>
+                    <small class="form-text text-muted">Leave all unticked for every working day.</small>
+                </div>
+            </div>
+            <label class="mb-0" style="font-weight:400;font-size:13px;">
+                <input type="checkbox" name="is_active" value="1" checked> Active
+            </label>
+            <label class="mb-0 ml-3" style="font-weight:400;font-size:13px;">
+                <input type="checkbox" name="alerts_enabled" value="1" checked> Alert if not started on time
+            </label>
+        </div>
+        <div class="tpl-card-foot text-right">
+            <button type="submit" class="btn tpl-btn-primary"><i class="fas fa-plus mr-1"></i> Add run</button>
+        </div>
+    </form>
+</div>
+
 <div class="row">
     {{-- ── Stops ── --}}
     <div class="col-lg-6 mb-3">

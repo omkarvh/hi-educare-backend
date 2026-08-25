@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\School\Lead;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\School\StoreStudentRequest;
 use App\Models\AdmissionEnquiry;
 use App\Models\CustomField;
 use App\Models\FeeGroup;
@@ -14,16 +15,13 @@ use App\Models\Student;
 use App\Models\StudentCategory;
 use App\Models\StudentDocument;
 use App\Models\StudentHouse;
+use App\Services\Lead\LeadConversionPlanner;
 use App\Services\Student\StudentAdmissionService;
-use App\Services\StudentNumberService;
+use App\Support\Lead\ApplicationMapper;
 use App\Support\Media;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 
 /**
  * The conversion bridge: turn a won lead into a real Student.
@@ -45,7 +43,7 @@ class LeadConversionController extends Controller
      * completes the fields an enquiry never captures (roll no, section, DOB,
      * gender…) and confirms the suggested admission number.
      */
-    public function review(AdmissionEnquiry $lead, StudentNumberService $numbers)
+    public function review(AdmissionEnquiry $lead, LeadConversionPlanner $planner)
     {
         if ($guard = $this->guard($lead)) {
             return $guard;
@@ -57,7 +55,7 @@ class LeadConversionController extends Controller
             ? Student::where('status', 'active')->where('school_id', $school->id)->count() >= $plan->max_students
             : false;
 
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         $categories = StudentCategory::all();
         $houses = StudentHouse::where('school_id', $school->id)->get();
         $feeGroups = FeeGroup::where('school_id', $school->id)->orderBy('name')->get();
@@ -65,39 +63,41 @@ class LeadConversionController extends Controller
             ->where('belongs_to', 'student')
             ->get();
 
-        // Field mapping (enquiry → student). Flash it as "old input" so the reused
-        // student _form partial renders pre-filled without any edit-mode branch.
-        // Skip when we already have old input (a validation-failure bounce-back),
-        // otherwise the lead defaults would clobber the registrar's corrections.
-        if (!session()->hasOldInput()) {
-            [$firstName, $lastName] = $this->splitName($lead->student_name);
+        // Everything that can be decided for the registrar — numbers, section,
+        // the sibling parent account, what carries over.
+        $conversion = $planner->for($school, $lead);
 
-            $prefill = array_filter([
-                'admission_no'   => $numbers->generateAdmissionNo($school),
-                'admission_date' => now()->toDateString(),
-                'first_name'     => $firstName,
-                'last_name'      => $lastName,
-                'school_class_id' => $lead->school_class_id,
-                'parent_type'    => 'new',
-                'father_name'    => $lead->parent_name,
-                'father_phone'   => $lead->phone,
-                'parent_email'   => $lead->email,
-                'guardian_is'    => 'father',
-                'custom_fields'  => $this->mapCustomFields($lead, $customFields),
-            ], fn ($v) => $v !== null && $v !== '' && $v !== []);
+        // Flash the mapping as "old input" so the reused student _form partial
+        // renders pre-filled without any edit-mode branch. Skip when we already
+        // have old input (a validation-failure bounce-back), otherwise the lead
+        // defaults would clobber the registrar's corrections.
+        if (!session()->hasOldInput()) {
+            // The application answers come first, then the planner's decisions
+            // (numbers, section, parent_type) on top — those are about THIS
+            // admission, not about the applicant, so they must win.
+            $prefill = array_merge(
+                ApplicationMapper::toAdmissionPayload($lead),
+                $conversion['prefill']
+            );
+
+            $mappedCustom = $this->mapCustomFields($lead, $customFields);
+            if (!empty($mappedCustom)) {
+                $prefill['custom_fields'] = $mappedCustom;
+            }
 
             session()->flashInput($prefill);
         }
 
         return view('school.lead.convert', compact(
-            'lead', 'classes', 'categories', 'houses', 'feeGroups', 'customFields', 'limitReached', 'plan'
+            'lead', 'classes', 'categories', 'houses', 'feeGroups', 'customFields',
+            'limitReached', 'plan', 'conversion'
         ));
     }
 
     /**
      * Create the student from the reviewed form, then link + advance the lead.
      */
-    public function convert(Request $request, AdmissionEnquiry $lead, StudentAdmissionService $admissions): RedirectResponse
+    public function convert(StoreStudentRequest $request, AdmissionEnquiry $lead, StudentAdmissionService $admissions): RedirectResponse
     {
         if ($guard = $this->guard($lead)) {
             return $guard;
@@ -105,42 +105,10 @@ class LeadConversionController extends Controller
 
         $school = Auth::user()->school;
 
-        // Same rules the "Admit Student" form enforces (school-scoped uniqueness).
-        $request->validate([
-            'admission_no' => ['required', 'string', 'max:255', Rule::unique('students')->where('school_id', $school->id)],
-            'roll_no' => 'required|string|max:255',
-            'admission_date' => 'nullable|date',
-            'biometric_id' => ['nullable', 'string', 'max:255', Rule::unique('students')->where('school_id', $school->id)],
-            'first_name' => 'required|string|max:255',
-            'middle_name' => 'nullable|string|max:255',
-            'last_name' => 'nullable|string|max:255',
-            'student_email' => ['nullable', 'string', 'max:255', Rule::unique('users', 'email')],
-            'gender' => 'required|string',
-            'date_of_birth' => 'required|date',
-            'school_class_id' => 'required|exists:school_classes,id',
-            'section_id' => 'required|exists:sections,id',
-            'photo' => 'nullable|image|mimes:jpeg,jpg,png,gif,webp,bmp|max:2048',
-            'parent_type' => 'required|in:new,existing',
-            'father_name' => 'required_if:parent_type,new|nullable|string|max:255',
-            'father_phone' => 'required_if:parent_type,new|nullable|string|max:255',
-            'existing_parent_id' => 'required_if:parent_type,existing|exists:users,id',
-            'opening_due_balance' => 'nullable|numeric|min:0',
-            'parent_email' => [
-                'nullable', 'email', 'max:255',
-                function ($attribute, $value, $fail) use ($request, $school) {
-                    if ($request->parent_type === 'new' && $value) {
-                        if (\App\Models\User::where('email', $value)->where('school_id', $school->id)->exists()) {
-                            $fail('The parent email has already been taken. Please use "Link to Existing Parent" if this parent already exists.');
-                        } elseif (\App\Models\User::where('email', $value)->exists()) {
-                            $fail('This parent email is already registered on the platform. Please use a different email address.');
-                        }
-                    }
-                },
-            ],
-        ], [
-            'student_email.unique' => 'This student email/username is already used by another account. Please enter a different one.',
-        ]);
-
+        // Validation is StoreStudentRequest — the SAME rules the "Admit Student"
+        // form runs, delegating uniqueness to AdmissionFieldChecker. This used to
+        // be a hand-copied rule array, which had already drifted: it rejected the
+        // sibling parent-email case the checker deliberately allows.
         try {
             $result = $admissions->admit($school, $request->all(), [
                 // Enrol into the session the applicant applied for, when known.
@@ -148,6 +116,7 @@ class LeadConversionController extends Controller
                 // Runs inside the admission transaction → the whole conversion is atomic.
                 'within' => function (Student $student) use ($lead) {
                     $this->linkLeadToStudent($lead, $student);
+                    $this->carryOverAdmissionFee($lead, $student);
                 },
             ]);
         } catch (\Illuminate\Database\QueryException $e) {
@@ -199,11 +168,26 @@ class LeadConversionController extends Controller
         $lead->status = 'Admitted';
         $lead->save();
 
-        // Carry verified documents into the student record (copy bytes, don't
-        // re-reference — the source lives under a private prefix).
+        // The applicant's photo was already collected once (online form or the
+        // counsellor's upload) and used to be silently dropped here, so every
+        // converted student started with no picture. Only fill the gap — a photo
+        // uploaded on the review form wins.
+        if (empty($student->photo) && !empty($lead->photo)) {
+            $copiedPhoto = Media::copy($lead->photo, 'student_photos');
+            if ($copiedPhoto !== null) {
+                $student->photo = $copiedPhoto;
+                $student->save();
+            }
+        }
+
+        // Carry verified documents into the student record (copy the bytes, don't
+        // re-reference — the source lives under a private prefix, and sharing one
+        // path would take the file out from under the lead on delete).
+        $carried = 0;
         foreach ($lead->documents()->where('status', LeadDocument::STATUS_VERIFIED)->get() as $doc) {
-            $newPath = $this->copyDocument($doc->file_path);
+            $newPath = Media::copy($doc->file_path, 'student_documents');
             if ($newPath === null) {
+                Log::warning("Lead document {$doc->id} could not be copied on conversion (source missing).");
                 continue;
             }
             StudentDocument::create([
@@ -211,6 +195,7 @@ class LeadConversionController extends Controller
                 'name' => $doc->label,
                 'file_path' => $newPath,
             ]);
+            $carried++;
         }
 
         LeadActivity::create([
@@ -220,40 +205,42 @@ class LeadConversionController extends Controller
             'subject' => "Converted to student · Adm. No. {$student->admission_no}",
             'outcome' => 'Enrolled',
             'completed_at' => now(),
-            'meta' => ['student_id' => $student->id],
+            'meta' => ['student_id' => $student->id, 'documents_carried' => $carried],
         ]);
     }
 
     /**
-     * Copy a stored document to the student_documents prefix on the same disk.
-     * Returns the new relative path, or null if the source is missing.
+     * Post an already-paid admission fee to the new student's ledger, when the
+     * school opted in. Runs inside the admission transaction; a failure there is
+     * logged rather than thrown, because the student already exists by then.
      */
-    private function copyDocument(?string $sourcePath): ?string
+    private function carryOverAdmissionFee(AdmissionEnquiry $lead, Student $student): void
     {
-        if (empty($sourcePath)) {
-            return null;
+        $receipt = app(\App\Services\Lead\LeadAdmissionFeeCarryOver::class)->post($lead, $student);
+
+        if (!$receipt) {
+            return;
         }
 
-        try {
-            $srcDisk = Media::existingDiskName($sourcePath);
-            if (!Storage::disk($srcDisk)->exists($sourcePath)) {
-                return null;
-            }
-            $ext = pathinfo($sourcePath, PATHINFO_EXTENSION);
-            $newPath = 'student_documents/' . Str::uuid() . ($ext ? '.' . $ext : '');
-            Storage::disk(Media::diskFor('student_documents'))
-                ->put($newPath, Storage::disk($srcDisk)->get($sourcePath));
-
-            return $newPath;
-        } catch (\Throwable $e) {
-            Log::warning('Lead document copy failed on conversion: ' . $e->getMessage());
-            return null;
-        }
+        LeadActivity::create([
+            'admission_enquiry_id' => $lead->id,
+            'user_id' => Auth::id(),
+            'type' => LeadActivity::TYPE_SYSTEM,
+            'subject' => "Admission fee posted to the fee ledger · Receipt {$receipt->receipt_no}",
+            'outcome' => 'Paid',
+            'completed_at' => now(),
+            'meta' => ['fee_deposit_id' => $receipt->id, 'amount' => $receipt->amount],
+        ]);
     }
 
     /**
-     * Block conversion unless the lead is on a won stage and not already
-     * converted. Returns a redirect to short-circuit, or null to proceed.
+     * Block conversion only when there is nothing left to convert.
+     *
+     * The won-stage precondition used to live here too, which made the Convert
+     * button invisible on every other stage and read as "there is no way to
+     * admit this lead". Conversion IS the thing that wins the lead — it moves
+     * the record to the won stage itself (see linkLeadToStudent) — so the stage
+     * is an outcome, not an entry requirement.
      */
     private function guard(AdmissionEnquiry $lead): ?RedirectResponse
     {
@@ -262,20 +249,7 @@ class LeadConversionController extends Controller
                 ->with('error', 'This lead has already been converted to a student.');
         }
 
-        $stage = $lead->pipelineStage;
-        if (!$stage || $stage->kind !== LeadPipelineStage::KIND_WON) {
-            return redirect()->route('school.leads.show', $lead->id)
-                ->with('error', 'Move the lead to the enrolled (won) stage before converting it to a student.');
-        }
-
         return null;
-    }
-
-    /** Split a full name into [first, rest]. */
-    private function splitName(?string $full): array
-    {
-        $parts = preg_split('/\s+/', trim((string) $full), 2);
-        return [$parts[0] ?? '', $parts[1] ?? ''];
     }
 
     /**

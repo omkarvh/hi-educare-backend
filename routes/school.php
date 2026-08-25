@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Route;
 use App\Models\{Section, Student, AcademicSession};
 use App\Http\Controllers\School\{
     DashboardController,
+    ExploreController,
     EventController,
     ReportController,
     CocurricularAreaController,
@@ -28,12 +29,14 @@ use App\Http\Controllers\School\{
     Academics\TimetableReportController,
     Academics\SubstitutionController,
     Academics\TimeSlotController,
+    Academics\PeriodSetController,
     Student\StudentCategoryController,
     Student\StudentHouseController,
     Student\StudentController,
     Student\ParentController,
     Student\CustomFieldController,
     Student\DisableStudentController,
+    Student\StudentExitController,
     Student\StudentAttendanceController,
     Student\StudentBehaviorController,
     Student\StudentDashboardController,
@@ -71,6 +74,7 @@ use App\Http\Controllers\School\{
     Certificate\CardAssetController,
     Certificate\GenerateDocumentController,
     Communication\NoticeController,
+    Exam\DatesheetController,
     Exam\ExamController,
     Exam\ExamDashboardController,
     Exam\AdmitCardController,
@@ -86,7 +90,10 @@ use App\Http\Controllers\School\{
     Exam\ReportCardSetupController,
     Exam\UploadedMarksheetController,
     Exam\QuestionBankController,
+    Exam\QuestionTopicController,
     Exam\OnlineExamController,
+    Exam\OnlineExamBuilderController,
+    Exam\OnlineExamDashboardController,
     StudyCenter\SyllabusController,
     StudyCenter\StudyMaterialController,
     StudyCenter\LiveClassController,
@@ -165,6 +172,9 @@ use App\Http\Controllers\School\{
     FrontOffice\AdmissionEnquiryController,
     FrontOffice\FrontOfficeDashboardController,
     FrontOffice\VisitorLogController,
+    FrontOffice\GatePassController,
+    FrontOffice\GatePassGateController,
+    FrontOffice\CampusWorkerController,
     FrontOffice\ComplaintController,
     FrontOffice\PostalRecordController,
     Lead\LeadBoardController,
@@ -174,12 +184,15 @@ use App\Http\Controllers\School\{
     Lead\LeadDocumentController,
     Lead\LeadEntranceController,
     Lead\LeadConversionController,
+    Lead\LeadApplicationController,
     HumanResource\BulkStaffController,
     HumanResource\BulkStaffPhotoController,
     HumanResource\BulkStaffDocumentController,
-    HumanResource\StaffIdCardController,
     HumanResource\HrSettingController,
-    HumanResource\StaffLoanController
+    HumanResource\StaffLoanController,
+    IdCard\StudentIdCardController,
+    IdCard\StaffIdCardController,
+    IdCard\CardDesignController
 };
 
 /*
@@ -193,6 +206,15 @@ Route::get('/calendar-events', [DashboardController::class, 'getCalendarEvents']
 Route::post('/dashboard/log-action', [DashboardController::class, 'logAction'])->name('dashboard.log-action');
 Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 Route::get('/dashboard/realtime-stats', [DashboardController::class, 'getRealTimeStats'])->name('dashboard.realtime-stats'); // NEW
+
+// ERP Navigator ("Explore your school ERP") — a map of every module and screen
+// the selected role can reach. Gated: a user's own map is harmless, but the
+// role switcher would otherwise hand any employee a map of the admin panel
+// (Payroll, Audit Trail, Backup, Subscription). school_admin only by default;
+// the switcher needs the second permission on top — see ExploreController.
+Route::get('/explore', [ExploreController::class, 'index'])
+    ->name('explore')
+    ->middleware('permission:system.navigator.view');
 
 // "Try Designs" live theme switcher — session-only preview (safe for demo mode:
 // nothing persists), plus an admin-only action to save the preview as default.
@@ -294,24 +316,53 @@ Route::get('assign-class-teacher', [AssignClassTeacherController::class, 'index'
 Route::post('assign-class-teacher', [AssignClassTeacherController::class, 'store'])->name('assign-class-teacher.store')->middleware('permission:academics.assign_teacher.manage');
 Route::get('promote-students', [PromoteStudentController::class, 'index'])->name('promote-students.index')->middleware('permission:academics.promote.manage');
 Route::post('promote-students', [PromoteStudentController::class, 'store'])->name('promote-students.store')->middleware('permission:academics.promote.manage');
+// Same-session class/section move (the "Transfer" mode of the Promote page).
+Route::post('transfer-students', [PromoteStudentController::class, 'transfer'])->name('transfer-students.store')->middleware('permission:academics.promote.manage');
+Route::post('transfer-students/preflight', [PromoteStudentController::class, 'transferPreflight'])->name('transfer-students.preflight')->middleware('permission:academics.promote.manage');
+// Timetable BUILDER — editing the class grid. Admin/coordinator only (teachers are
+// view-only). The controller still clamps a `manage` holder of user_type=teacher to
+// their own sections, but the teacher role no longer carries `manage`.
 Route::get('timetable', [TimetableController::class, 'index'])->name('timetable.index')->middleware('permission:academics.timetable.manage');
 Route::post('timetable', [TimetableController::class, 'store'])->name('timetable.store')->middleware('permission:academics.timetable.manage');
 Route::post('timetable/check-conflict', [TimetableController::class, 'checkConflict'])->name('timetable.check-conflict')->middleware('permission:academics.timetable.manage');
-Route::post('timetable/rules', [TimetableController::class, 'updateRules'])->name('timetable.rules.update')->middleware('permission:academics.timetable.manage');
 
-// Operational tooling (Phase 4): teacher views, finder, exports, substitutions
-Route::middleware('permission:academics.timetable.manage')->group(function () {
+// Read-only timetable surfaces — teacher schedules, finder, printable exports, master
+// grid. Granted to teachers via `academics.timetable.view` (see them, can't edit).
+Route::middleware('permission:academics.timetable.view')->group(function () {
     Route::get('timetable/teachers', [TimetableReportController::class, 'teachers'])->name('timetable.teachers');
     Route::get('timetable/free-teachers', [TimetableReportController::class, 'freeTeachers'])->name('timetable.free-teachers');
     Route::get('timetable/print', [TimetableReportController::class, 'printClass'])->name('timetable.print');
     Route::get('timetable/teachers/print', [TimetableReportController::class, 'printTeacher'])->name('timetable.teachers.print');
     Route::get('timetable/master', [TimetableReportController::class, 'master'])->name('timetable.master');
+});
+
+// Structural / school-wide timetable configuration — Period Sets (shifts), periods,
+// load rules, substitutions. Admin-only via `academics.timetable.setup`; never a
+// teacher-held power. See docs/timetable-enhancement-plan.md §9.
+Route::middleware('permission:academics.timetable.setup')->group(function () {
+    Route::post('timetable/rules', [TimetableController::class, 'updateRules'])->name('timetable.rules.update');
 
     Route::get('timetable/substitutions', [SubstitutionController::class, 'index'])->name('substitutions.index');
     Route::post('timetable/substitutions', [SubstitutionController::class, 'store'])->name('substitutions.store');
     Route::delete('timetable/substitutions/{substitution}', [SubstitutionController::class, 'destroy'])->name('substitutions.destroy');
+
+    Route::get('period-sets', [PeriodSetController::class, 'index'])->name('period-sets.index');
+    Route::post('period-sets', [PeriodSetController::class, 'store'])->name('period-sets.store');
+    Route::post('period-sets/generate', [PeriodSetController::class, 'generate'])->name('period-sets.generate');
+    Route::put('period-sets/{periodSet}', [PeriodSetController::class, 'update'])->name('period-sets.update');
+    Route::delete('period-sets/{periodSet}', [PeriodSetController::class, 'destroy'])->name('period-sets.destroy');
+    Route::post('period-sets/{periodSet}/duplicate', [PeriodSetController::class, 'duplicate'])->name('period-sets.duplicate');
+    Route::post('period-sets/{periodSet}/reorder', [PeriodSetController::class, 'reorder'])->name('period-sets.reorder');
+    Route::post('period-sets/{periodSet}/assign-classes', [PeriodSetController::class, 'assignClasses'])->name('period-sets.assign-classes');
+
+    // Period (time slot) CRUD — created/edited inline on the Period Sets manager.
+    Route::post('time-slots', [TimeSlotController::class, 'store'])->name('time-slots.store');
+    Route::put('time-slots/{time_slot}', [TimeSlotController::class, 'update'])->name('time-slots.update');
+    Route::delete('time-slots/{time_slot}', [TimeSlotController::class, 'destroy'])->name('time-slots.destroy');
 });
-Route::resource('time-slots', TimeSlotController::class)->middleware('permission:academics.timetable.manage');
+
+// Legacy period list → redirect to the Period Sets manager (view-gated: it only bounces).
+Route::get('time-slots', [TimeSlotController::class, 'index'])->name('time-slots.index')->middleware('permission:academics.timetable.view');
 
 
 // == STUDENT INFORMATION MODULE ==
@@ -321,11 +372,23 @@ Route::resource('student-categories', StudentCategoryController::class)->middlew
 Route::resource('student-houses', StudentHouseController::class)->middleware('permission:student.manage');
 Route::post('students/bulk-delete', [StudentController::class, 'bulkDelete'])->name('students.bulk-delete');
 Route::post('students/bulk-edit', [StudentController::class, 'bulkEdit'])->name('students.bulk-edit');
+Route::post('students/bulk-credentials/export', [\App\Http\Controllers\School\Student\BulkCredentialController::class, 'export'])->name('students.bulk-credentials.export')->middleware('permission:student.manage');
+Route::post('students/bulk-credentials/send', [\App\Http\Controllers\School\Student\BulkCredentialController::class, 'send'])->name('students.bulk-credentials.send')->middleware('permission:student.manage');
 
 // Select2 Search Routes (Must be above resource to avoid being caught by {student} binding)
 Route::get('students/search-select2', [StudentController::class, 'searchForSelect2'])->name('students.search.select2');
 Route::get('students/generate-numbers', [StudentController::class, 'generateNumbers'])->name('students.generate-numbers');
+// Live inline validation for the admission form. Gated exactly like students.store
+// (school middleware only) — never stricter, or the form breaks for roles that can admit.
+Route::get('students/field-check', [\App\Http\Controllers\School\Student\StudentFieldCheckController::class, 'check'])->name('students.field-check');
 Route::get('students/select2-search', [StudentController::class, 'select2Search'])->name('select2.search.students');
+
+// Search Student by Photo — browser (face-api.js) 1:N over enrolled face
+// vectors. Distinct path segment so it is never caught by students/{student}.
+Route::get('students-face-search', [\App\Http\Controllers\School\Student\FaceSearchController::class, 'index'])->name('students.face-search.index')->middleware('permission:students.face_search');
+Route::post('students-face-search/query', [\App\Http\Controllers\School\Student\FaceSearchController::class, 'search'])->name('students.face-search.query')->middleware('permission:students.face_search');
+Route::get('students-face-search/enroll', [\App\Http\Controllers\School\Student\FaceSearchController::class, 'enroll'])->name('students.face-search.enroll')->middleware('permission:students.face_search');
+Route::post('students-face-search/enroll/store', [\App\Http\Controllers\School\Student\FaceSearchController::class, 'storeVector'])->name('students.face-search.enroll.store')->middleware('permission:students.face_search');
 
 Route::resource('students', StudentController::class);
 Route::post('students/{user}/regenerate-password', [StudentController::class, 'regeneratePassword'])->name('students.regenerate-password')->middleware('permission:student.manage');
@@ -351,8 +414,18 @@ Route::post('parents/{parent}/reset-password', [ParentController::class, 'resetP
 Route::post('parents/{parent}/attach-student', [ParentController::class, 'attachStudent'])->name('parents.attach-student');
 Route::post('parents/{parent}/move-child', [ParentController::class, 'moveChild'])->name('parents.move-child');
 
-Route::get('disabled-students', [DisableStudentController::class, 'index'])->name('disabled-students.index')->middleware('permission:student.disable.manage');
+// TC & Exit — the register of who has left. `disabled-students.index` is kept as a
+// permanent redirect into the On Hold tab so old links, bookmarks and any tenant's
+// stored role menu keep working.
+Route::get('student-exits', [StudentExitController::class, 'index'])->name('student-exits.index')->middleware('permission:student.disable.manage');
+Route::get('student-exits/export', [StudentExitController::class, 'export'])->name('student-exits.export')->middleware('permission:student.disable.manage');
+
+Route::get('disabled-students', fn () => redirect()->route('school.student-exits.index', ['tab' => 'suspended']))
+    ->name('disabled-students.index')->middleware('permission:student.disable.manage');
 Route::post('students/{student}/update-status', [DisableStudentController::class, 'updateStatus'])->name('students.update-status')->middleware('permission:student.disable.manage');
+// Exit is a stronger act than a hold — the controller additionally gates it on
+// student.exit.manage, so this route stays on the broader disable permission.
+Route::post('students/{student}/cancel-exit', [DisableStudentController::class, 'cancelExit'])->name('students.cancel-exit')->middleware('permission:student.disable.manage');
 Route::get('student-attendance', [StudentAttendanceController::class, 'index'])->name('student-attendance.index')->middleware('permission:student.attendance.manage');
 Route::post('student-attendance', [StudentAttendanceController::class, 'store'])->name('student-attendance.store')->middleware('permission:student.attendance.manage');
 Route::post('student-attendance/clear', [StudentAttendanceController::class, 'clear'])->name('student-attendance.clear')->middleware('permission:student.attendance.manage');
@@ -538,9 +611,13 @@ Route::prefix('staff-bulk-document-upload')->name('staff.bulk-document-upload.')
     Route::get('/sample-zip', [BulkStaffDocumentController::class, 'downloadSampleZip'])->name('sample-zip');
 });
 
-// NEW: STAFF ID CARD ROUTES
-Route::get('staff-id-card', [StaffIdCardController::class, 'index'])->name('staff-id-card.index')->middleware('permission:hr.staff.manage');
-Route::post('staff-id-card/generate', [StaffIdCardController::class, 'generate'])->name('staff-id-card.generate')->middleware('permission:hr.staff.manage');
+// Legacy staff ID card entry points — the pages now live in the ID Cards module
+// (below). Kept so the HR tab, the HR dashboard button and old bookmarks land in
+// the right place instead of 404-ing.
+Route::get('staff-id-card', fn () => redirect()->route('school.id-cards.staff'))
+    ->name('staff-id-card.index')->middleware('permission:hr.staff.manage');
+Route::post('staff-id-card/generate', [StaffIdCardController::class, 'generate'])
+    ->name('staff-id-card.generate')->middleware('permission:hr.staff.manage');
 
 Route::resource('departments', DepartmentController::class)->except(['show', 'create', 'edit'])->middleware('permission:hr.staff.manage');
 Route::resource('designations', DesignationController::class)->except(['show', 'create', 'edit'])->middleware('permission:hr.staff.manage');
@@ -601,6 +678,24 @@ Route::get('generate-document', [GenerateDocumentController::class, 'index'])->n
 Route::post('generate-document', [GenerateDocumentController::class, 'generate'])->name('generate-document.generate')->middleware('permission:certificates.generate.manage');
 Route::post('generate-document/interactive', [GenerateDocumentController::class, 'processInteractiveGeneration'])->name('generate-document.interactive')->middleware('permission:certificates.generate.manage');
 
+// == ID CARDS MODULE ==
+// Its own front door for what the certificate engine could always do, because a
+// feature nobody can find in the menu may as well not exist.
+Route::prefix('id-cards')->name('id-cards.')->group(function () {
+    Route::get('students', [StudentIdCardController::class, 'index'])
+        ->name('students')->middleware('permission:certificates.generate.manage');
+    Route::post('students/generate', [StudentIdCardController::class, 'generate'])
+        ->name('students.generate')->middleware('permission:certificates.generate.manage');
+
+    Route::get('staff', [StaffIdCardController::class, 'index'])
+        ->name('staff')->middleware('permission:hr.staff.manage');
+    Route::post('staff/generate', [StaffIdCardController::class, 'generate'])
+        ->name('staff.generate')->middleware('permission:hr.staff.manage');
+
+    Route::get('designs', [CardDesignController::class, 'index'])
+        ->name('designs')->middleware('permission:certificates.template.manage');
+});
+
 // Card Designer Uploads library (Phase 4 E6) — school's own reusable logos/signatures (+ read-only globals).
 Route::get('certificate-assets', [CardAssetController::class, 'index'])->name('certificate-assets.index')->middleware('permission:certificates.template.manage');
 Route::get('certificate-assets/{asset}/data', [CardAssetController::class, 'data'])->name('certificate-assets.data')->middleware('permission:certificates.template.manage');
@@ -642,6 +737,31 @@ Route::prefix('ptm')->name('ptm.')->middleware('module:ptm')->group(function () 
         Route::post('meetings/{meeting}/invitations', [PtmMeetingController::class, 'sendInvitations'])->name('meetings.invitations');
         Route::resource('meetings', PtmMeetingController::class)->parameters(['meetings' => 'meeting']);
     });
+});
+
+// == STUDENT–TEACHER CHAT — TEACHER MESSAGING (web panel) ==
+// No permission gate: access is decided by ChatService (needs a Staff profile
+// + the school's chat toggles), exactly like the staff app.
+Route::prefix('messages')->name('messages.')->middleware('module:chat')->group(function () {
+    Route::get('/', [\App\Http\Controllers\School\ChatController::class, 'index'])->name('index');
+    Route::get('threads', [\App\Http\Controllers\School\ChatController::class, 'threads'])->name('threads');
+    Route::get('contacts', [\App\Http\Controllers\School\ChatController::class, 'contacts'])->name('contacts');
+    Route::post('threads', [\App\Http\Controllers\School\ChatController::class, 'openThread'])->name('threads.open');
+    Route::get('threads/{thread}/messages', [\App\Http\Controllers\School\ChatController::class, 'messages'])->name('threads.messages');
+    Route::post('threads/{thread}/messages', [\App\Http\Controllers\School\ChatController::class, 'send'])->name('threads.send');
+    Route::post('threads/{thread}/read', [\App\Http\Controllers\School\ChatController::class, 'markRead'])->name('threads.read');
+    Route::post('{message}/unsend', [\App\Http\Controllers\School\ChatController::class, 'unsend'])->name('unsend');
+});
+
+// == STUDENT–TEACHER CHAT MODULE (admin oversight & moderation) ==
+Route::prefix('chat')->name('chat.')->middleware(['module:chat', 'permission:chat.moderate'])->group(function () {
+    Route::get('/', [\App\Http\Controllers\School\ChatModerationController::class, 'index'])->name('index');
+    Route::get('reports', [\App\Http\Controllers\School\ChatModerationController::class, 'reports'])->name('reports');
+    Route::post('reports/{report}', [\App\Http\Controllers\School\ChatModerationController::class, 'resolveReport'])->name('reports.resolve');
+    Route::post('settings', [\App\Http\Controllers\School\ChatModerationController::class, 'updateSettings'])->name('settings');
+    Route::get('threads/{thread}', [\App\Http\Controllers\School\ChatModerationController::class, 'show'])->name('show');
+    Route::post('threads/{thread}/freeze', [\App\Http\Controllers\School\ChatModerationController::class, 'freeze'])->name('freeze');
+    Route::post('threads/{thread}/unfreeze', [\App\Http\Controllers\School\ChatModerationController::class, 'unfreeze'])->name('unfreeze');
 });
 
 // == DIGITAL EVALUATION (ON-SCREEN MARKING / OSM) MODULE ==
@@ -761,9 +881,15 @@ Route::get('exams-guide', [ExamDashboardController::class, 'guide'])->name('exam
 Route::get('admit-cards', [AdmitCardController::class, 'index'])->name('admit-cards.index')->middleware('permission:exam.setup.manage');
 Route::post('admit-cards/download', [AdmitCardController::class, 'download'])->name('admit-cards.download')->middleware('permission:exam.setup.manage');
 Route::post('admit-cards/toggle-hold', [AdmitCardController::class, 'toggleHold'])->name('admit-cards.toggle-hold')->middleware('permission:exam.admit_card.manage');
+// Whole-class PDF, rendered off the request (large classes time out a browser print).
+Route::post('admit-cards/bulk-download-queued', [AdmitCardController::class, 'bulkDownloadQueued'])->name('admit-cards.bulk-download-queued')->middleware('permission:exam.setup.manage');
+Route::get('admit-cards/bulk-download-file', [AdmitCardController::class, 'downloadBulkFile'])->name('admit-cards.bulk-download.file')->middleware('permission:exam.setup.manage');
 // Per-exam admit card release & lock settings (Phase 1)
 Route::get('exams/{exam}/admit-card-settings', [ExamAdmitCardSettingController::class, 'edit'])->name('exams.admit-card-settings.edit')->middleware('permission:exam.admit_card.manage');
 Route::put('exams/{exam}/admit-card-settings', [ExamAdmitCardSettingController::class, 'update'])->name('exams.admit-card-settings.update')->middleware('permission:exam.admit_card.manage');
+// Design preview — renders the chosen admit card design against a real student,
+// ignoring the release/fee gate. Office-only, same permission as the settings page.
+Route::get('exams/{exam}/admit-card-settings/preview', [ExamAdmitCardSettingController::class, 'preview'])->name('exams.admit-card-settings.preview')->middleware('permission:exam.admit_card.manage');
 // Result analytics (Phase 4)
 Route::get('exam-analytics', [ExamResultAnalyticsController::class, 'index'])->name('exam-analytics.index')->middleware('permission:exam.marksheet.generate');
 Route::post('exam-analytics/merit-pdf', [ExamResultAnalyticsController::class, 'exportMeritList'])->name('exam-analytics.merit-pdf')->middleware('permission:exam.marksheet.generate');
@@ -772,6 +898,15 @@ Route::get('exams/{exam}/result-settings', [ExamResultSettingController::class, 
 Route::put('exams/{exam}/result-settings', [ExamResultSettingController::class, 'update'])->name('exams.result-settings.update')->middleware('permission:exam.result.publish');
 Route::post('exams/{exam}/result-settings/recompute', [ExamResultSettingController::class, 'recompute'])->name('exams.result-settings.recompute')->middleware('permission:exam.result.publish');
 Route::post('exams/{exam}/result-settings/toggle-hold', [ExamResultSettingController::class, 'toggleHold'])->name('exams.result-settings.toggle-hold')->middleware('permission:exam.result.publish');
+// Datesheet Manager — a publishable view over ExamSchedule (T2.2). Registered
+// before the exams resource so the 3-segment datesheet paths are unambiguous.
+Route::middleware('permission:exam.datesheet.manage')->group(function () {
+    Route::get('datesheets', [DatesheetController::class, 'index'])->name('datesheets.index');
+    Route::get('exams/{exam}/datesheet', [DatesheetController::class, 'show'])->name('datesheets.show');
+    Route::get('exams/{exam}/datesheet/print', [DatesheetController::class, 'print'])->name('datesheets.print');
+    Route::post('exams/{exam}/datesheet/publish', [DatesheetController::class, 'publish'])->name('datesheets.publish');
+    Route::delete('exams/{exam}/datesheet/{publication}', [DatesheetController::class, 'withdraw'])->name('datesheets.withdraw');
+});
 Route::resource('exams', ExamController::class)->middleware('permission:exam.setup.manage');
 Route::get('exam-schedule', [ExamScheduleController::class, 'index'])->name('exam-schedule.index')->middleware('permission:exam.schedule.manage');
 Route::post('exam-schedule', [ExamScheduleController::class, 'store'])->name('exam-schedule.store')->middleware('permission:exam.schedule.manage');
@@ -923,6 +1058,25 @@ Route::prefix('transport')->name('transport.')->middleware(['permission:transpor
     
     Route::resource('routes', TransportRouteController::class);
     Route::resource('vehicles', VehicleController::class);
+
+    // Live Operations — today's runs, delays and silent buses.
+    Route::get('live', [\App\Http\Controllers\School\Transport\LiveOperationsController::class, 'index'])->name('live.index');
+    Route::get('live/data', [\App\Http\Controllers\School\Transport\LiveOperationsController::class, 'data'])->name('live.data');
+    Route::post('live/incidents/{incident}', [\App\Http\Controllers\School\Transport\LiveOperationsController::class, 'updateIncident'])->name('live.incident.update');
+
+    // Route timetable (when a route actually runs) — nested, since a schedule
+    // is meaningless without its route.
+    Route::post('routes/{route}/schedules', [\App\Http\Controllers\School\Transport\RouteScheduleController::class, 'store'])->name('routes.schedules.store');
+    Route::put('schedules/{schedule}', [\App\Http\Controllers\School\Transport\RouteScheduleController::class, 'update'])->name('schedules.update');
+    Route::delete('schedules/{schedule}', [\App\Http\Controllers\School\Transport\RouteScheduleController::class, 'destroy'])->name('schedules.destroy');
+
+    // Driver identities (Driver ID + PIN sign-in for the driver app).
+    // Gated on its own permission: managing who can sign in to a bus is a
+    // different job from editing routes and fares.
+    Route::post('drivers/{driver}/enrolment', [\App\Http\Controllers\School\Transport\DriverController::class, 'regenerateEnrolment'])->name('drivers.enrolment');
+    Route::post('drivers/{driver}/reset-pin', [\App\Http\Controllers\School\Transport\DriverController::class, 'resetPin'])->name('drivers.reset-pin');
+    Route::delete('drivers/{driver}/devices/{device}', [\App\Http\Controllers\School\Transport\DriverController::class, 'revokeDevice'])->name('drivers.devices.revoke');
+    Route::resource('drivers', \App\Http\Controllers\School\Transport\DriverController::class);
     Route::post('routes/{route}/stops', [RouteStopController::class, 'store'])->name('routes.stops.store');
     Route::put('stops/{stop}', [RouteStopController::class, 'update'])->name('stops.update');
     Route::delete('stops/{stop}', [RouteStopController::class, 'destroy'])->name('stops.destroy');
@@ -934,6 +1088,19 @@ Route::prefix('transport')->name('transport.')->middleware(['permission:transpor
     Route::get('tracking/timeline/data', [TripTimelineController::class, 'getData'])->name('tracking.timeline.data');
     Route::get('tracking/{vehicle}', [VehicleMapController::class, 'show'])->name('tracking.show');
     Route::post('vehicles/generate-api-token', [VehicleController::class, 'generateApiToken'])->name('vehicles.generate-api-token');
+
+    // Vehicle paperwork (plan §4.7). Nested under the bus for create, flat for
+    // edit/delete — a document id is already unique.
+    Route::get('documents', [\App\Http\Controllers\School\Transport\VehicleDocumentController::class, 'index'])->name('vehicle-documents.index');
+    Route::post('vehicles/{vehicle}/documents', [\App\Http\Controllers\School\Transport\VehicleDocumentController::class, 'store'])->name('vehicle-documents.store');
+    Route::put('documents/{document}', [\App\Http\Controllers\School\Transport\VehicleDocumentController::class, 'update'])->name('vehicle-documents.update');
+    Route::delete('documents/{document}', [\App\Http\Controllers\School\Transport\VehicleDocumentController::class, 'destroy'])->name('vehicle-documents.destroy');
+
+    // Boarding register — the record of what actually happened on the buses,
+    // and the page the attendance conversion is driven from.
+    Route::get('reports/boarding', [\App\Http\Controllers\School\Transport\BoardingRegisterController::class, 'index'])->name('reports.boarding');
+    Route::get('reports/boarding/export', [\App\Http\Controllers\School\Transport\BoardingRegisterController::class, 'exportCsv'])->name('reports.boarding.export');
+    Route::post('reports/boarding/attendance', [\App\Http\Controllers\School\Transport\BoardingRegisterController::class, 'toAttendance'])->name('reports.boarding.to-attendance');
 
     // Transport Fee Profile Settings
     Route::get('fee-settings', [TransportFeeProfileController::class, 'edit'])->name('fee-settings.edit');
@@ -980,6 +1147,17 @@ Route::prefix('hostel')->name('hostel.')->middleware(['permission:hostel.manage'
 
 // == ONLINE EXAM MODULE ==
 Route::prefix('online-exam')->name('online-exam.')->middleware('module:online_exam')->group(function () {
+    // The module's landing page. Declared first so it is never shadowed by a
+    // resource route's {id} segment.
+    Route::get('dashboard', [OnlineExamDashboardController::class, 'index'])
+        ->name('dashboard')
+        ->middleware('permission:exam.online_exam.manage');
+
+    // The illustrated "how this works" page.
+    Route::get('guide', [OnlineExamDashboardController::class, 'guide'])
+        ->name('guide')
+        ->middleware('permission:exam.online_exam.manage');
+
     // --- FIX: Define specific routes BEFORE the resource route ---
 
     // NEW: Bulk Question Upload Routes
@@ -990,12 +1168,75 @@ Route::prefix('online-exam')->name('online-exam.')->middleware('module:online_ex
 
     // Now define the resource route
     Route::get('question-bank/data', [QuestionBankController::class, 'getData'])->name('question-bank.data');
+    Route::post('question-bank/bulk-difficulty', [QuestionBankController::class, 'bulkDifficulty'])->name('question-bank.bulk-difficulty')->middleware('permission:exam.online_exam.settings');
+    Route::post('question-bank/{questionBank}/clone', [QuestionBankController::class, 'clone'])->name('question-bank.clone')->middleware('permission:exam.online_exam.settings');
+    // Publish a draft / pull one back, without opening the full editor.
+    Route::post('question-bank/{questionBank}/toggle-state', [QuestionBankController::class, 'toggleState'])->name('question-bank.toggle-state')->middleware('permission:exam.online_exam.settings');
     Route::resource('question-bank', QuestionBankController::class)->middleware('permission:exam.online_exam.settings');
 
+    // Chapters & topics. Before this, a topic could only appear as a side effect
+    // of a CSV bulk upload, which left the picker on the question form empty and
+    // the whole adaptive-practice ladder inert.
+    Route::prefix('question-topics')->name('question-topics.')
+        ->middleware('permission:exam.online_exam.settings')
+        ->group(function () {
+            Route::get('/', [QuestionTopicController::class, 'index'])->name('index');
+            Route::post('/', [QuestionTopicController::class, 'store'])->name('store');
+            Route::put('{question_topic}', [QuestionTopicController::class, 'update'])->name('update');
+            Route::delete('{question_topic}', [QuestionTopicController::class, 'destroy'])->name('destroy');
+            Route::post('{question_topic}/reassign', [QuestionTopicController::class, 'reassign'])->name('reassign');
+        });
+
+    // Quick Setup drawer: scaffold an empty draft, then hand off to the builder.
+    // Declared before the resource route so 'quick' isn't swallowed as a {manage_exam} id.
+    Route::post('manage-exams/quick', [OnlineExamController::class, 'quickStore'])->name('manage-exams.quick')->middleware('permission:exam.online_exam.manage');
+
     Route::resource('manage-exams', OnlineExamController::class)->except(['show', 'edit', 'update'])->middleware('permission:exam.online_exam.manage');
+
+    // --- 5-step builder: Details / Settings / Sections / Questions / Schedules
+    Route::prefix('builder/{exam}')->name('builder.')->middleware('permission:exam.online_exam.manage')->group(function () {
+        Route::get('/', [OnlineExamBuilderController::class, 'edit'])->name('edit');
+        Route::put('details', [OnlineExamBuilderController::class, 'updateDetails'])->name('details');
+        Route::put('settings', [OnlineExamBuilderController::class, 'updateSettings'])->name('settings');
+        Route::post('publish', [OnlineExamBuilderController::class, 'publish'])->name('publish');
+
+        Route::post('sections', [OnlineExamBuilderController::class, 'storeSection'])->name('sections.store');
+        Route::put('sections/{section}', [OnlineExamBuilderController::class, 'updateSection'])->name('sections.update');
+        Route::delete('sections/{section}', [OnlineExamBuilderController::class, 'destroySection'])->name('sections.destroy');
+        // Empty a section's questions without deleting the section (undo an auto-fill).
+        Route::delete('sections/{section}/questions', [OnlineExamBuilderController::class, 'clearSection'])->name('sections.clear');
+
+        Route::get('question-pool', [OnlineExamBuilderController::class, 'questionPool'])->name('question-pool');
+        Route::post('questions', [OnlineExamBuilderController::class, 'attachQuestions'])->name('questions.attach');
+        // Parameter-driven auto-fill: pull questions by subject/topic/type/difficulty.
+        Route::post('questions/auto-fill', [OnlineExamBuilderController::class, 'autoFillSection'])->name('questions.auto-fill');
+        Route::put('questions/{examQuestion}', [OnlineExamBuilderController::class, 'updateQuestionRow'])->name('questions.update');
+        Route::delete('questions/{examQuestion}', [OnlineExamBuilderController::class, 'detachQuestion'])->name('questions.detach');
+
+        Route::post('schedules', [OnlineExamBuilderController::class, 'storeSchedule'])->name('schedules.store');
+        Route::put('schedules/{schedule}', [OnlineExamBuilderController::class, 'updateSchedule'])->name('schedules.update');
+        Route::delete('schedules/{schedule}', [OnlineExamBuilderController::class, 'destroySchedule'])->name('schedules.destroy');
+    });
     Route::get('get-questions', [OnlineExamController::class, 'getQuestions'])->name('get-questions')->middleware('permission:exam.online_exam.manage');
     Route::get('manage-exams/{manage_exam}/results', [OnlineExamController::class, 'showResults'])->name('manage-exams.results')->middleware('permission:exam.online_exam.manage');
     Route::get('student-result/{attempt}', [OnlineExamController::class, 'showStudentResult'])->name('manage-exams.student-result')->middleware('permission:exam.online_exam.manage');
+    // Re-score every attempt from its stored responses — the fix for a wrong
+    // answer key, which previously left affected students stuck with the score
+    // it produced.
+    Route::post('manage-exams/{manage_exam}/regrade', [OnlineExamController::class, 'regrade'])->name('manage-exams.regrade')->middleware('permission:exam.online_exam.manage');
+    // Manual result release: publish/hold scores for a manual-mode paper.
+    Route::post('manage-exams/{manage_exam}/publish-results', [OnlineExamController::class, 'publishResults'])->name('manage-exams.publish-results')->middleware('permission:exam.online_exam.manage');
+    // Advisory: accept a question's calibration suggestion (re-tag difficulty).
+    Route::post('manage-exams/{manage_exam}/calibration/{question}/accept', [OnlineExamController::class, 'acceptCalibration'])->name('manage-exams.calibration.accept')->middleware('permission:exam.online_exam.manage');
+
+    // Teacher analytics: item analysis, distractor spread, heatmap, leaderboard.
+    Route::get('manage-exams/{manage_exam}/analytics', [OnlineExamController::class, 'analytics'])->name('manage-exams.analytics')->middleware('permission:exam.online_exam.manage');
+    Route::get('manage-exams/{manage_exam}/export', [OnlineExamController::class, 'exportResults'])->name('manage-exams.export')->middleware('permission:exam.online_exam.manage');
+
+    // Manual grading queue for subjective answers (paragraph / short answer).
+    Route::get('manage-exams/{manage_exam}/review', [OnlineExamController::class, 'reviewQueue'])->name('manage-exams.review')->middleware('permission:exam.online_exam.manage');
+    Route::get('review-attempt/{attempt}', [OnlineExamController::class, 'reviewAttempt'])->name('manage-exams.review-attempt')->middleware('permission:exam.online_exam.manage');
+    Route::post('review-answer/{answer}/award', [OnlineExamController::class, 'awardReview'])->name('manage-exams.review-award')->middleware('permission:exam.online_exam.manage');
 });
 
 // == INVENTORY MODULE ==
@@ -1247,6 +1488,65 @@ Route::prefix('front-office')->name('front-office.')->middleware('module:front_o
     Route::match(['patch', 'post'], 'visitor-logs/{visitor_log}/checkout', [VisitorLogController::class, 'checkout'])->name('visitor-logs.checkout')->middleware('permission:frontoffice.visitor.manage');
     Route::post('visitor-logs/{visitor_log}/checkin', [VisitorLogController::class, 'checkin'])->name('visitor-logs.checkin')->middleware('permission:frontoffice.visitor.manage');
     Route::get('visitor-logs/{visitor_log}/visitor-card', [VisitorLogController::class, 'visitorCard'])->name('visitor-logs.visitor-card')->middleware('permission:frontoffice.visitor.manage');
+
+    // Gate passes — student mid-day exits + staff short leave.
+    // Permissions are split on purpose: `verify` is the gate (mark out / mark in) and
+    // grants nothing else; `manage` issues; `approve` signs. QR-scan routes land in P3.
+    Route::prefix('gate-passes')->name('gate-passes.')->group(function () {
+        Route::get('/', [GatePassController::class, 'index'])
+            ->name('index')->middleware('permission:frontoffice.gatepass.view');
+        // Static paths before the {gate_pass} binding.
+        Route::get('create', [GatePassController::class, 'create'])
+            ->name('create')->middleware('permission:frontoffice.gatepass.manage');
+        Route::post('/', [GatePassController::class, 'store'])
+            ->name('store')->middleware('permission:frontoffice.gatepass.manage');
+        Route::get('search-students', [GatePassController::class, 'searchStudents'])
+            ->name('search-students')->middleware('permission:frontoffice.gatepass.manage');
+
+        // Gate terminal — a full-screen desk screen at the gate itself.
+        Route::get('gate', [GatePassGateController::class, 'terminal'])
+            ->name('gate')->middleware('permission:frontoffice.gatepass.verify');
+        Route::post('gate/scan', [GatePassGateController::class, 'scan'])
+            ->name('gate.scan')->middleware('permission:frontoffice.gatepass.verify', 'throttle:120,1');
+
+        Route::get('{gate_pass}', [GatePassController::class, 'show'])
+            ->name('show')->middleware('permission:frontoffice.gatepass.view');
+        Route::get('{gate_pass}/pass', [GatePassController::class, 'pass'])
+            ->name('pass')->middleware('permission:frontoffice.gatepass.view');
+        Route::post('{gate_pass}/approve', [GatePassController::class, 'approve'])
+            ->name('approve')->middleware('permission:frontoffice.gatepass.approve');
+        Route::post('{gate_pass}/reject', [GatePassController::class, 'reject'])
+            ->name('reject')->middleware('permission:frontoffice.gatepass.approve');
+        Route::post('{gate_pass}/cancel', [GatePassController::class, 'cancel'])
+            ->name('cancel')->middleware('permission:frontoffice.gatepass.manage');
+        Route::post('{gate_pass}/mark-out', [GatePassController::class, 'markOut'])
+            ->name('mark-out')->middleware('permission:frontoffice.gatepass.verify');
+        Route::post('{gate_pass}/mark-in', [GatePassController::class, 'markIn'])
+            ->name('mark-in')->middleware('permission:frontoffice.gatepass.verify');
+    });
+
+    // Campus workers — contract / third-party people. Gate scanning of their badge is
+    // handled by the gate terminal, not here (one scanner for passes and badges alike).
+    Route::prefix('campus-workers')->name('campus-workers.')->group(function () {
+        Route::get('/', [CampusWorkerController::class, 'index'])
+            ->name('index')->middleware('permission:frontoffice.worker.view');
+        // Static paths before the {campus_worker} binding.
+        Route::get('logs', [CampusWorkerController::class, 'logs'])
+            ->name('logs')->middleware('permission:frontoffice.worker.view');
+        Route::get('create', [CampusWorkerController::class, 'create'])
+            ->name('create')->middleware('permission:frontoffice.worker.manage');
+        Route::post('/', [CampusWorkerController::class, 'store'])
+            ->name('store')->middleware('permission:frontoffice.worker.manage');
+        Route::get('{campus_worker}/edit', [CampusWorkerController::class, 'edit'])
+            ->name('edit')->middleware('permission:frontoffice.worker.manage');
+        Route::put('{campus_worker}', [CampusWorkerController::class, 'update'])
+            ->name('update')->middleware('permission:frontoffice.worker.manage');
+        Route::post('{campus_worker}/toggle-block', [CampusWorkerController::class, 'toggleBlock'])
+            ->name('toggle-block')->middleware('permission:frontoffice.worker.manage');
+        Route::get('{campus_worker}/badge', [CampusWorkerController::class, 'badge'])
+            ->name('badge')->middleware('permission:frontoffice.worker.view');
+    });
+
     Route::resource('complaints', ComplaintController::class)->middleware('permission:frontoffice.complaint.manage');
     Route::resource('postal-records', PostalRecordController::class)->middleware('permission:frontoffice.postal.manage');
 });
@@ -1290,6 +1590,10 @@ Route::prefix('leads')->name('leads.')->middleware('module:lead_management')->gr
         Route::post('stages/reorder', [LeadSettingController::class, 'reorderStages'])->name('stages.reorder');
         Route::delete('stages/{stage}', [LeadSettingController::class, 'destroyStage'])->name('stages.destroy');
 
+        // Which application fields parents see / must answer.
+        Route::post('application-fields', [LeadSettingController::class, 'saveApplicationFields'])->name('application-fields.save');
+        Route::post('conversion', [LeadSettingController::class, 'saveConversionSettings'])->name('conversion.save');
+
         // Required-document checklist.
         Route::post('requirements', [LeadSettingController::class, 'storeRequirement'])->name('requirements.store');
         Route::put('requirements/{requirement}', [LeadSettingController::class, 'updateRequirement'])->name('requirements.update');
@@ -1309,6 +1613,10 @@ Route::prefix('leads')->name('leads.')->middleware('module:lead_management')->gr
     Route::post('{lead}/documents/{document}/verify', [LeadDocumentController::class, 'verify'])->name('documents.verify')->middleware('permission:lead.enquiry.manage');
     Route::post('{lead}/documents/{document}/reject', [LeadDocumentController::class, 'reject'])->name('documents.reject')->middleware('permission:lead.enquiry.manage');
     Route::delete('{lead}/documents/{document}', [LeadDocumentController::class, 'destroy'])->name('documents.destroy')->middleware('permission:lead.enquiry.manage');
+
+    // Admission application (progressive capture — one section per save).
+    Route::post('{lead}/application', [LeadApplicationController::class, 'save'])->name('application.save')->middleware('permission:lead.enquiry.manage');
+    Route::post('{lead}/application/request', [LeadApplicationController::class, 'requestDetails'])->name('application.request')->middleware('permission:lead.enquiry.manage');
 
     // Entrance test + counselling.
     Route::post('{lead}/entrance', [LeadEntranceController::class, 'save'])->name('entrance.save')->middleware('permission:lead.enquiry.manage');
@@ -1345,6 +1653,18 @@ Route::prefix('gallery')->name('gallery.')->middleware('permission:gallery.manag
 
 Route::resource('roles', RoleController::class)->middleware('permission:settings.roles.manage');
 Route::resource('custom-fields', CustomFieldController::class)->middleware('permission:settings.school.manage');
+
+// Content Safety (NSFW) — school-admin reviews its OWN flagged uploads and can
+// run a self-service browser scan of its own pending images.
+Route::middleware('permission:nsfw.review')->prefix('nsfw')->name('nsfw.')->group(function () {
+    Route::get('/', [\App\Http\Controllers\School\NsfwController::class, 'index'])->name('index');
+    Route::get('/pending', [\App\Http\Controllers\School\NsfwController::class, 'pending'])->name('pending');
+    Route::post('/verdict', [\App\Http\Controllers\School\NsfwController::class, 'verdict'])->name('verdict');
+    Route::post('/verdict-error', [\App\Http\Controllers\School\NsfwController::class, 'verdictError'])->name('verdict-error');
+    Route::get('/image/{scan}', [\App\Http\Controllers\School\NsfwController::class, 'image'])->name('image');
+    Route::post('/{scan}/restore', [\App\Http\Controllers\School\NsfwController::class, 'restore'])->name('restore');
+    Route::delete('/{scan}', [\App\Http\Controllers\School\NsfwController::class, 'destroy'])->name('destroy');
+});
 Route::get('settings', [SettingController::class, 'index'])->name('settings.index')->middleware('permission:settings.school.manage');
 Route::post('settings', [SettingController::class, 'update'])->name('settings.update')->middleware('permission:settings.school.manage');
 Route::post('settings/regenerate-api-key', [SettingController::class, 'regenerateApiKey'])->name('settings.regenerate-api-key')->middleware('permission:settings.school.manage');
@@ -1361,6 +1681,7 @@ Route::get('settings-hub/section/{key}', [\App\Http\Controllers\School\SettingsH
 Route::post('settings/panel/profile', [SettingController::class, 'updateProfile'])->name('settings.panel.profile')->middleware('permission:settings.school.manage');
 Route::post('settings/panel/finance', [SettingController::class, 'updateFinance'])->name('settings.panel.finance')->middleware('permission:settings.school.manage');
 Route::post('settings/panel/attendance', [SettingController::class, 'updateAttendance'])->name('settings.panel.attendance')->middleware('permission:settings.school.manage');
+Route::post('settings/panel/gate-pass', [SettingController::class, 'updateGatePass'])->name('settings.panel.gate-pass')->middleware('permission:settings.school.manage');
 Route::post('settings/panel/security', [SettingController::class, 'updateSecurity'])->name('settings.panel.security')->middleware('permission:settings.school.manage');
 Route::post('settings/panel/terminology', [SettingController::class, 'updateTerminology'])->name('settings.panel.terminology')->middleware('permission:settings.school.manage');
 
@@ -1370,12 +1691,17 @@ Route::put('gateway-settings', [GatewayController::class, 'update'])->name('gate
 // == MODULE MANAGEMENT (SCHOOL ADMIN) ==
 Route::get('module-settings', [\App\Http\Controllers\School\Settings\ModuleController::class, 'index'])->name('modules.index')->middleware('permission:settings.school.manage');
 Route::put('module-settings', [\App\Http\Controllers\School\Settings\ModuleController::class, 'update'])->name('modules.update')->middleware('permission:settings.school.manage');
+// Per-audience visibility — subtracts from what the parent app shows. Deliberately a
+// separate action from modules.update so neither list can overwrite the other.
+Route::put('module-settings/parent-visibility', [\App\Http\Controllers\School\Settings\ModuleController::class, 'updateParentVisibility'])->name('modules.parent-visibility.update')->middleware('permission:settings.school.manage');
 
 // == SCHOOL WEBSITE / LANDING PAGE ==
 use App\Http\Controllers\School\LandingPageController as SchoolLandingPageController;
 use App\Http\Controllers\School\SchoolFullTemplateController;
 
-Route::prefix('landing-page')->name('landing-page.')->middleware('permission:settings.school.manage')->group(function () {
+// The advanced Full-HTML site. Same permission set as the builder — it is the
+// same product, just the raw-HTML escape hatch (see the School Website group).
+Route::prefix('landing-page')->name('landing-page.')->middleware(['permission:website.manage|settings.school.manage', 'module:website'])->group(function () {
     Route::get('/', [SchoolLandingPageController::class, 'index'])->name('index');
     Route::put('/', [SchoolLandingPageController::class, 'update'])->name('update');
     Route::post('/upload-hero', [SchoolLandingPageController::class, 'uploadHeroImage'])->name('upload-hero');
@@ -1405,7 +1731,9 @@ use App\Http\Controllers\School\Website\WebsiteTestimonialController;
 use App\Http\Controllers\School\Website\WebsiteDisclosureController;
 use App\Http\Controllers\School\Website\WebsiteTemplateController;
 
-Route::prefix('website')->name('website.')->middleware('permission:settings.school.manage')->group(function () {
+// `website.manage` is the module's own permission; settings.school.manage is
+// accepted too so every existing school_admin keeps access without a re-grant.
+Route::prefix('website')->name('website.')->middleware(['permission:website.manage|settings.school.manage', 'module:website'])->group(function () {
     Route::get('/', [WebsiteDashboardController::class, 'index'])->name('dashboard');
 
     // Template gallery (blueprints — one-click complete sites)
@@ -1663,6 +1991,8 @@ Route::prefix('reports')->name('reports.')->middleware('permission:reports.view.
         Route::get('/export-admission-report-excel', [StudentReportController::class, 'exportAdmissionReportExcel'])->name('export_admission_report_excel');
         Route::get('/total-strength-report', [StudentReportController::class, 'totalStrengthReport'])->name('total-strength-report');
         Route::get('/export-total-strength-report', [StudentReportController::class, 'exportTotalStrengthReport'])->name('export-total-strength-report');
+        Route::get('/age-wise-summary-report', [StudentReportController::class, 'ageWiseSummaryReport'])->name('age-wise-summary-report');
+        Route::post('/export/age-wise-summary-report', [StudentReportController::class, 'exportAgeWiseSummaryReport'])->name('export.age-wise-summary-report');
         Route::get('/sibling-report', [StudentReportController::class, 'siblingReport'])->name('sibling-report');
         Route::get('/export-sibling-report', [StudentReportController::class, 'exportSiblingReport'])->name('export-sibling-report');
     });
@@ -1753,7 +2083,7 @@ Route::delete('audit-trail/clear', [AuditTrailController::class, 'destroy'])
     ->middleware('permission:system.audit_trail.clear');
 
 // == AJAX & API-LIKE ROUTES (Secured by the pages that call them) ==
-Route::get('/get-sections/{class_id}', fn($class_id) => response()->json(Section::with('schoolClass')->whereIn('school_class_id', explode(',', $class_id))->get()))->name('get-sections');
+Route::get('/get-sections/{class_id}', \App\Http\Controllers\School\Academics\SectionOptionsController::class)->name('get-sections');
 Route::get('/get-students', [AttendanceReportController::class, 'getStudentsList'])->name('get-students');
 
 Route::get('/get-students-by-section/{section_id}', function ($section_id) {
@@ -1779,6 +2109,7 @@ Route::post('/subscription/verify', [SubscriptionController::class, 'verify'])->
 
 
 use App\Http\Controllers\School\BackupController;
+use App\Http\Controllers\School\SchoolBackupDestinationController;
 // == BACKUP MANAGEMENT ==
 Route::prefix('backups')->name('backups.')->middleware('permission:system.backup.manage')->group(function () {
     Route::get('/', [BackupController::class, 'index'])->name('index');
@@ -1790,6 +2121,13 @@ Route::prefix('backups')->name('backups.')->middleware('permission:system.backup
         Route::get('/download/{filename}', [BackupController::class, 'download'])->name('download')->where('filename', '[A-Za-z0-9._-]+');
         Route::delete('/destroy/{filename}', [BackupController::class, 'destroy'])->name('destroy')->where('filename', '[A-Za-z0-9._-]+');
         Route::post('/settings/update', [BackupController::class, 'updateSettings'])->name('settings.update');
+
+        // Off-site copies (per-school R2 / B2 / Telegram). Writes + the live
+        // connection test carry credentials, so all are demo-blocked too.
+        Route::post('/destinations', [SchoolBackupDestinationController::class, 'store'])->name('destinations.store');
+        Route::put('/destinations/{destination}', [SchoolBackupDestinationController::class, 'update'])->name('destinations.update');
+        Route::delete('/destinations/{destination}', [SchoolBackupDestinationController::class, 'destroy'])->name('destinations.destroy');
+        Route::post('/destinations/test', [SchoolBackupDestinationController::class, 'test'])->name('destinations.test');
     });
 });
 
@@ -1820,6 +2158,12 @@ Route::prefix('biometric')->name('biometric.')->middleware('module:biometric')->
     Route::post('/devices/map-user', [BiometricDeviceController::class, 'mapUser'])->name('devices.map_user')->middleware('permission:settings.school.manage');
     Route::get('/devices/search-map-user', [BiometricDeviceController::class, 'searchUserToMap'])->name('devices.search_map')->middleware('permission:settings.school.manage');
 
+    // Enrollment Sync ("Push users to device")
+    Route::get('/devices/{id}/enroll', [BiometricDeviceController::class, 'enrollIndex'])->name('devices.enroll')->middleware('permission:settings.school.manage');
+    Route::get('/devices/{id}/enroll/candidates', [BiometricDeviceController::class, 'enrollCandidates'])->name('devices.enroll.candidates')->middleware('permission:settings.school.manage');
+    Route::post('/devices/{id}/enroll/push', [BiometricDeviceController::class, 'enrollPush'])->name('devices.enroll.push')->middleware('permission:settings.school.manage');
+    Route::get('/devices/{id}/enroll/status', [BiometricDeviceController::class, 'enrollStatus'])->name('devices.enroll.status')->middleware('permission:settings.school.manage');
+
     // Template Export/Import
     Route::get('/devices/{id}/templates/export', [BiometricDeviceController::class, 'exportTemplates'])->name('devices.templates.export')->middleware('permission:settings.school.manage');
     Route::post('/devices/{id}/templates/import', [BiometricDeviceController::class, 'importTemplates'])->name('devices.templates.import')->middleware('permission:settings.school.manage');
@@ -1833,15 +2177,70 @@ Route::prefix('biometric')->name('biometric.')->middleware('module:biometric')->
     // Monitoring Logs (Face Detection Surveillance)
     Route::get('/monitoring-logs', [BiometricDeviceController::class, 'monitoringLogs'])->name('monitoring_logs')->middleware('permission:settings.school.manage');
 
+    // API Playground (in-panel tester / simulator)
+    Route::get('/playground', [BiometricDeviceController::class, 'playground'])->name('playground')->middleware('permission:settings.school.manage');
+    Route::post('/playground/send', [BiometricDeviceController::class, 'playgroundSend'])->name('playground.send')->middleware('permission:settings.school.manage');
+
+    // Live inbound diagnostics + detected-but-unregistered device serials
+    Route::get('/devices/{id}/diagnostics', [BiometricDeviceController::class, 'diagnostics'])->name('devices.diagnostics')->middleware('permission:settings.school.manage');
+    Route::get('/detected-serials', [BiometricDeviceController::class, 'detectedSerials'])->name('detected_serials')->middleware('permission:settings.school.manage');
+
     // Device API Token
     Route::get('/devices/{id}/generate-token', [BiometricDeviceController::class, 'generateToken'])->name('devices.generate_token')->middleware('permission:settings.school.manage');
     Route::get('/devices/{id}/monitor', [BiometricDeviceController::class, 'liveMonitor'])->name('devices.monitor')->middleware('permission:settings.school.manage');
     Route::get('/devices/{id}/monitor/data', [BiometricDeviceController::class, 'liveMonitorData'])->name('devices.monitor.data')->middleware('permission:settings.school.manage');
 }); // End of biometric routes
 
+use App\Http\Controllers\School\Cctv\CctvController;
+use App\Http\Controllers\School\Cctv\CctvCameraController;
+use App\Http\Controllers\School\Cctv\CctvLogController;
+// == CCTV / LIVE SURVEILLANCE MODULE ==
+// Reuses the camera fleet (biometric_devices push_mode='camera').
+//   Slice 1 — the Camera Wall + the authorised /watch seam.
+//   Slice 2 — class assignment, the parent-viewing policy, short-lived stream
+//             tokens, and the access log. See docs/cctv-module-plan.md.
+//
+// Every route resolves its camera through CctvAccessService (school-scoped by
+// construction), never route-model binding — so no id can reach another
+// school's camera.
+Route::prefix('cctv')->name('cctv.')->middleware('module:cctv')->group(function () {
+    // The wall is open to both tiers: cctv.view sees the whole school,
+    // cctv.view.own sees only the classes the teacher is assigned to. The
+    // service decides which; the middleware only decides who gets in the door.
+    Route::middleware('permission:cctv.view|cctv.view.own')->group(function () {
+        Route::get('/wall', [CctvController::class, 'wall'])->name('wall');
+        // Lightweight online/offline poll for the wall's live status dots.
+        Route::get('/status', [CctvController::class, 'status'])->name('status');
+        // Session lifecycle. Literal-prefixed paths are declared BEFORE the
+        // /{id}/… patterns so a segment named "sessions" can never be read as a
+        // camera id.
+        Route::post('/sessions/{viewLogId}/heartbeat', [CctvController::class, 'heartbeat'])->name('sessions.heartbeat');
+        Route::post('/sessions/{viewLogId}/close', [CctvController::class, 'close'])->name('sessions.close');
+        // Opens a logged view session and returns a SHORT-LIVED tokenised
+        // manifest URL. `renew` re-authorises from scratch before re-minting.
+        Route::get('/{id}/watch', [CctvController::class, 'watch'])->name('watch');
+        Route::post('/{id}/renew', [CctvController::class, 'renew'])->name('renew');
+    });
+
+    // Camera CCTV settings + the school-wide parent-viewing policy. Separate
+    // permission from viewing: "may watch" must never imply "may open the
+    // school up to parents".
+    Route::middleware('permission:cctv.manage')->group(function () {
+        Route::get('/cameras', [CctvCameraController::class, 'index'])->name('cameras.index');
+        Route::put('/cameras/policy', [CctvCameraController::class, 'updatePolicy'])->name('cameras.policy');
+        Route::put('/cameras/{id}', [CctvCameraController::class, 'update'])->name('cameras.update');
+    });
+
+    // The access log is sensitive in its own right — it shows which staff
+    // watched which room — so it carries its own permission.
+    Route::get('/logs', [CctvLogController::class, 'index'])->name('logs.index')
+        ->middleware('permission:cctv.logs.view');
+}); // End of CCTV routes
+
 use App\Http\Controllers\School\Attendance\QrAttendanceController;
 use App\Http\Controllers\School\Attendance\QrAttendanceSettingController;
 use App\Http\Controllers\School\Attendance\QrAttendanceReportController;
+use App\Http\Controllers\School\Attendance\QrScanAuditController;
 // == QR CODE / BARCODE ATTENDANCE MODULE ==
 Route::prefix('qr-attendance')->name('qr-attendance.')->middleware('module:qr_attendance')->group(function () {
     Route::get('/', [QrAttendanceController::class, 'index'])
@@ -1851,6 +2250,19 @@ Route::prefix('qr-attendance')->name('qr-attendance.')->middleware('module:qr_at
         ->name('report')->middleware('permission:qr_attendance.report');
     Route::get('/report/export', [QrAttendanceReportController::class, 'exportCsv'])
         ->name('report.export')->middleware('permission:qr_attendance.report');
+
+    // Evidence trail from the staff-app scanner (accepted + blocked decisions).
+    // Gated tighter than the attendance report: it exposes forensic device / GPS / IP
+    // data and blocked attempts, so it is admin-only (qr_attendance.audit), not the
+    // teacher-visible qr_attendance.report.
+    Route::get('/audit', [QrScanAuditController::class, 'index'])
+        ->name('audit')->middleware('permission:qr_attendance.audit');
+    Route::get('/audit/export', [QrScanAuditController::class, 'exportCsv'])
+        ->name('audit.export')->middleware('permission:qr_attendance.audit');
+    Route::post('/audit/purge', [QrScanAuditController::class, 'purge'])
+        ->name('audit.purge')->middleware('permission:qr_attendance.audit');
+    Route::post('/audit/wipe', [QrScanAuditController::class, 'wipe'])
+        ->name('audit.wipe')->middleware('permission:qr_attendance.audit');
 
     Route::post('/resolve', [QrAttendanceController::class, 'resolve'])
         ->name('resolve')->middleware('permission:qr_attendance.view|qr_attendance.mark', 'throttle:120,1');
@@ -1971,4 +2383,188 @@ Route::prefix('assessment')->name('assessment.')->middleware('module:assessment'
         ->name('reports.ranking')->middleware('permission:assessment.report.view');
     Route::get('reports/ranking/pdf', [\App\Http\Controllers\School\Assessment\ReportController::class, 'rankingPdf'])
         ->name('reports.ranking.pdf')->middleware('permission:assessment.report.view');
+});
+
+// == FEEDBACK & SURVEYS MODULE (P0) ==
+// One engine: survey / poll / feedback form. Admin builds & publishes; internal
+// respondents (staff/teachers in P0) answer via their invitation token. Parent /
+// student app parity and the public tokenised link are later phases.
+Route::prefix('survey')->name('survey.')->middleware('module:survey')->group(function () {
+    // Respondent flow — static segments first so they win over the {survey} wildcard.
+    Route::get('mine', [\App\Http\Controllers\School\Survey\SurveyResponseController::class, 'mine'])
+        ->name('mine')->middleware('permission:survey.respond');
+    Route::get('r/{token}', [\App\Http\Controllers\School\Survey\SurveyResponseController::class, 'show'])
+        ->name('respond')->middleware('permission:survey.respond');
+    Route::post('r/{token}', [\App\Http\Controllers\School\Survey\SurveyResponseController::class, 'submit'])
+        ->name('respond.submit')->middleware('permission:survey.respond');
+    Route::get('r/{token}/done', [\App\Http\Controllers\School\Survey\SurveyResponseController::class, 'done'])
+        ->name('done')->middleware('permission:survey.respond');
+
+    // Landing dashboard + guide (static segments before the {survey} wildcard).
+    Route::get('dashboard', [\App\Http\Controllers\School\Survey\SurveyDashboardController::class, 'index'])
+        ->name('dashboard')->middleware('permission:survey.view');
+    Route::get('guide', [\App\Http\Controllers\School\Survey\SurveyDashboardController::class, 'guide'])
+        ->name('guide')->middleware('permission:survey.view');
+
+    // Admin builder. Row-level access enforced by SurveyPolicy.
+    Route::get('/', [\App\Http\Controllers\School\Survey\SurveyController::class, 'index'])
+        ->name('index')->middleware('permission:survey.view');
+    // Prebuilt templates (P4) — static segments before the {survey} wildcard.
+    Route::get('templates', [\App\Http\Controllers\School\Survey\SurveyTemplateController::class, 'index'])
+        ->name('templates')->middleware('permission:survey.create');
+    Route::post('templates/{key}/use', [\App\Http\Controllers\School\Survey\SurveyTemplateController::class, 'use'])
+        ->name('templates.use')->middleware('permission:survey.create');
+    Route::get('create', [\App\Http\Controllers\School\Survey\SurveyController::class, 'create'])
+        ->name('create')->middleware('permission:survey.create');
+    Route::post('/', [\App\Http\Controllers\School\Survey\SurveyController::class, 'store'])
+        ->name('store')->middleware('permission:survey.create');
+    // Reporting (P1). Live aggregate, CSV export, and report snapshot publishing.
+    Route::get('{survey}/report', [\App\Http\Controllers\School\Survey\SurveyReportController::class, 'show'])
+        ->name('report')->middleware('permission:survey.report.view');
+    // Individual responses (P2) — the raw material triagers read + flag.
+    Route::get('{survey}/responses', [\App\Http\Controllers\School\Survey\SurveyReportController::class, 'responses'])
+        ->name('responses')->middleware('permission:survey.report.view');
+    Route::get('{survey}/report/export', [\App\Http\Controllers\School\Survey\SurveyReportController::class, 'exportCsv'])
+        ->name('report.export')->middleware('permission:survey.report.view');
+    Route::post('{survey}/report/publish', [\App\Http\Controllers\School\Survey\SurveyReportController::class, 'publish'])
+        ->name('report.publish')->middleware('permission:survey.report.view');
+
+    Route::get('{survey}', [\App\Http\Controllers\School\Survey\SurveyController::class, 'show'])
+        ->name('show')->middleware('permission:survey.view');
+    Route::get('{survey}/edit', [\App\Http\Controllers\School\Survey\SurveyController::class, 'edit'])
+        ->name('edit')->middleware('permission:survey.create');
+    Route::put('{survey}', [\App\Http\Controllers\School\Survey\SurveyController::class, 'update'])
+        ->name('update')->middleware('permission:survey.create');
+    Route::post('{survey}/publish', [\App\Http\Controllers\School\Survey\SurveyController::class, 'publish'])
+        ->name('publish')->middleware('permission:survey.publish');
+    Route::post('{survey}/close', [\App\Http\Controllers\School\Survey\SurveyController::class, 'close'])
+        ->name('close')->middleware('permission:survey.publish');
+    Route::delete('{survey}', [\App\Http\Controllers\School\Survey\SurveyController::class, 'destroy'])
+        ->name('destroy')->middleware('permission:survey.create');
+});
+
+// == FEEDBACK TRIAGE (P2) ==
+// The board where flagged feedback gets an owner, a status and an action. Part of
+// the Surveys module; tenant-scoped via BelongsToSchool on FeedbackAction.
+Route::prefix('feedback')->name('feedback.')->middleware(['module:survey', 'permission:feedback.triage'])->group(function () {
+    Route::get('/', [\App\Http\Controllers\School\Survey\FeedbackActionController::class, 'index'])->name('index');
+    Route::post('/', [\App\Http\Controllers\School\Survey\FeedbackActionController::class, 'store'])->name('store');
+    Route::get('{feedback}', [\App\Http\Controllers\School\Survey\FeedbackActionController::class, 'show'])->name('show');
+    Route::put('{feedback}', [\App\Http\Controllers\School\Survey\FeedbackActionController::class, 'update'])->name('update');
+    Route::delete('{feedback}', [\App\Http\Controllers\School\Survey\FeedbackActionController::class, 'destroy'])->name('destroy');
+});
+
+// == COMPLIANCE & GOVERNANCE MODULE ==
+// Governance layer over existing modules: country/board Compliance Packs +
+// unified field layer (show/hide/require/relabel). Later phases add the document
+// vault, validator, government reports and readiness dashboard.
+Route::prefix('compliance')->name('compliance.')->middleware('module:compliance')->group(function () {
+    Route::get('/', [\App\Http\Controllers\School\Compliance\ComplianceDashboardController::class, 'index'])
+        ->name('dashboard');
+
+    Route::prefix('packs')->name('packs.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\School\Compliance\CompliancePackController::class, 'index'])->name('index');
+        Route::post('install', [\App\Http\Controllers\School\Compliance\CompliancePackController::class, 'install'])->name('install');
+        Route::post('uninstall', [\App\Http\Controllers\School\Compliance\CompliancePackController::class, 'uninstall'])->name('uninstall');
+        Route::post('primary', [\App\Http\Controllers\School\Compliance\CompliancePackController::class, 'setPrimary'])->name('primary');
+    });
+
+    Route::prefix('fields')->name('fields.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\School\Compliance\ComplianceFieldController::class, 'index'])->name('index');
+        Route::put('/', [\App\Http\Controllers\School\Compliance\ComplianceFieldController::class, 'update'])->name('update');
+    });
+
+    Route::prefix('profile')->name('profile.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\School\Compliance\ComplianceProfileController::class, 'edit'])->name('edit');
+        Route::put('/', [\App\Http\Controllers\School\Compliance\ComplianceProfileController::class, 'update'])->name('update');
+    });
+
+    // Statutory document vault (Phase 2)
+    Route::get('documents/{document}/download', [\App\Http\Controllers\School\Compliance\ComplianceDocumentController::class, 'download'])
+        ->name('documents.download');
+    Route::resource('documents', \App\Http\Controllers\School\Compliance\ComplianceDocumentController::class)
+        ->except(['show']);
+
+    Route::get('checklist', [\App\Http\Controllers\School\Compliance\ComplianceChecklistController::class, 'index'])
+        ->name('checklist');
+
+    // Per-record compliance field capture (Phase 3)
+    Route::prefix('records')->name('records.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\School\Compliance\ComplianceRecordController::class, 'index'])->name('index');
+
+        // Bulk editing: the grid (many records × many fields in one post) and the
+        // CSV round-trip for schools that would rather work in Excel. Declared
+        // BEFORE the {ownerType} routes so 'grid'/'import' are not swallowed.
+        Route::get('grid', [\App\Http\Controllers\School\Compliance\ComplianceRecordController::class, 'grid'])->name('grid');
+        Route::put('grid', [\App\Http\Controllers\School\Compliance\ComplianceRecordController::class, 'gridSave'])->name('grid.save');
+        Route::get('template', [\App\Http\Controllers\School\Compliance\ComplianceRecordController::class, 'template'])->name('template');
+        Route::post('import', [\App\Http\Controllers\School\Compliance\ComplianceRecordController::class, 'import'])->name('import');
+
+        Route::get('{ownerType}/{id}/edit', [\App\Http\Controllers\School\Compliance\ComplianceRecordController::class, 'edit'])
+            ->where('ownerType', 'student|staff')->name('edit');
+        Route::put('{ownerType}/{id}', [\App\Http\Controllers\School\Compliance\ComplianceRecordController::class, 'update'])
+            ->where('ownerType', 'student|staff')->name('update');
+        Route::post('staff/{staff}/events', [\App\Http\Controllers\School\Compliance\ComplianceRecordController::class, 'storeEvent'])->name('events.store');
+        Route::delete('staff/{staff}/events/{event}', [\App\Http\Controllers\School\Compliance\ComplianceRecordController::class, 'destroyEvent'])->name('events.destroy');
+    });
+
+    // Data Validator (Phase 4) — triage queue: filter, export, accept-with-reason
+    Route::prefix('validator')->name('validator.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\School\Compliance\ComplianceValidatorController::class, 'index'])->name('index');
+        Route::get('export', [\App\Http\Controllers\School\Compliance\ComplianceValidatorController::class, 'export'])->name('export');
+        Route::post('run', [\App\Http\Controllers\School\Compliance\ComplianceValidatorController::class, 'run'])->name('run');
+        Route::post('waive', [\App\Http\Controllers\School\Compliance\ComplianceValidatorController::class, 'waive'])->name('waive');
+        Route::post('unwaive', [\App\Http\Controllers\School\Compliance\ComplianceValidatorController::class, 'unwaive'])->name('unwaive');
+    });
+
+    // Government reports (Phase 4)
+    Route::prefix('reports')->name('reports.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\School\Compliance\GovernmentReportController::class, 'index'])->name('index');
+        Route::get('{report}/download', [\App\Http\Controllers\School\Compliance\GovernmentReportController::class, 'download'])->name('download');
+    });
+
+    // Inspection checklists + compliance calendar (Phase 5)
+    Route::prefix('inspections')->name('inspections.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\School\Compliance\ComplianceInspectionController::class, 'index'])->name('index');
+        Route::put('/', [\App\Http\Controllers\School\Compliance\ComplianceInspectionController::class, 'update'])->name('update');
+    });
+    Route::get('calendar', [\App\Http\Controllers\School\Compliance\ComplianceCalendarController::class, 'index'])->name('calendar');
+
+    // "Why this module?" guide
+    Route::get('guide', [\App\Http\Controllers\School\Compliance\ComplianceDashboardController::class, 'guide'])->name('guide');
+});
+
+// == ENGAGEMENT & CREATIVES MODULE ==
+// One publishable entity (engagement_posts.kind) surfaced on the parent/staff
+// app home. Phase 1 = the Creatives/designs surface (birthday cards, festival
+// banners, pop-ups) built on the shared canvas designer. Later phases add
+// auto-send + festival calendar (Phase 2) and the feed surfaces + app endpoint
+// (Phase 3). See docs/gaps/tier-1-engagement-creatives-plan.md.
+Route::prefix('engagement')->name('engagement.')->middleware('module:engagement')->group(function () {
+    Route::prefix('designs')->name('designs.')->middleware('permission:engagement.design.manage')->group(function () {
+        Route::get('/', [\App\Http\Controllers\School\Engagement\EngagementDesignController::class, 'index'])->name('index');
+        // Static segments before the {design} wildcard.
+        Route::get('create', [\App\Http\Controllers\School\Engagement\EngagementDesignController::class, 'create'])->name('create');
+        Route::post('/', [\App\Http\Controllers\School\Engagement\EngagementDesignController::class, 'store'])->name('store');
+        // Preview + render (static suffixes, so no clash with the {design} verbs).
+        Route::get('{design}/preview', [\App\Http\Controllers\School\Engagement\EngagementDesignController::class, 'preview'])->name('preview');
+        Route::get('{design}/render-data', [\App\Http\Controllers\School\Engagement\EngagementDesignController::class, 'renderData'])->name('render-data');
+        Route::get('{design}/preview-image', [\App\Http\Controllers\School\Engagement\EngagementDesignController::class, 'previewImage'])->name('preview.image');
+        Route::post('{design}/download', [\App\Http\Controllers\School\Engagement\EngagementDesignController::class, 'download'])->name('download');
+        Route::get('{design}/edit', [\App\Http\Controllers\School\Engagement\EngagementDesignController::class, 'edit'])->name('edit');
+        Route::put('{design}', [\App\Http\Controllers\School\Engagement\EngagementDesignController::class, 'update'])->name('update');
+        Route::delete('{design}', [\App\Http\Controllers\School\Engagement\EngagementDesignController::class, 'destroy'])->name('destroy');
+    });
+
+    // Auto-send config + managers (Phase 2).
+    Route::middleware('permission:engagement.manage')->group(function () {
+        Route::get('settings', [\App\Http\Controllers\School\Engagement\EngagementSettingController::class, 'edit'])->name('settings.edit');
+        Route::put('settings', [\App\Http\Controllers\School\Engagement\EngagementSettingController::class, 'update'])->name('settings.update');
+
+        Route::get('birthdays', [\App\Http\Controllers\School\Engagement\EngagementBirthdayController::class, 'index'])->name('birthdays.index');
+
+        Route::get('festivals', [\App\Http\Controllers\School\Engagement\EngagementFestivalController::class, 'index'])->name('festivals.index');
+        Route::post('festivals', [\App\Http\Controllers\School\Engagement\EngagementFestivalController::class, 'store'])->name('festivals.store');
+        Route::delete('festivals/{festival}', [\App\Http\Controllers\School\Engagement\EngagementFestivalController::class, 'destroy'])->name('festivals.destroy');
+    });
 });

@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace App\Apps\Tools\QuestionPaperGenerator\Controllers;
 
 use App\Apps\Tools\QuestionPaperGenerator\Services\ExcelImportService;
+use App\Apps\Tools\QuestionPaperGenerator\Services\OnlineBankImportService;
 use App\Http\Controllers\Controller;
+use App\Models\QuestionBank;
 use App\Models\SchoolClass;
 use App\Models\Subject;
+use App\Services\OnlineExam\QuestionTypeRegistry;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -20,9 +23,17 @@ class QPGImportController extends Controller
 
     public function showForm(): View
     {
-        $classes = SchoolClass::orderBy('name')->get();
-        $subjects = Subject::orderBy('name')->get();
-        return view('apps.tools.question-paper-generator.questions.import', compact('classes', 'subjects'));
+        // Import files questions under the chosen class + subject, so the Subject
+        // dropdown narrows to the class's subjects (class_subject pivot).
+        $classes = SchoolClass::orderedByLevel()
+            ->with(['subjects' => fn ($q) => $q->orderBy('name')])
+            ->get();
+
+        $classSubjects = $classes->mapWithKeys(fn ($c) => [
+            $c->id => $c->subjects->map(fn ($s) => ['id' => $s->id, 'name' => $s->name])->values(),
+        ]);
+
+        return view('apps.tools.question-paper-generator.questions.import', compact('classes', 'classSubjects'));
     }
 
     public function import(Request $request): RedirectResponse
@@ -51,6 +62,68 @@ class QPGImportController extends Controller
         } catch (\Throwable $e) {
             return back()->with('error', 'Import failed: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * Browse the Online Exam bank and pick questions to copy into the QPG bank.
+     * A GET with filters lists candidates; no filters = an empty prompt.
+     */
+    public function onlineBankForm(Request $request, QuestionTypeRegistry $types): View
+    {
+        $classes = SchoolClass::orderedByLevel()
+            ->with(['subjects' => fn ($q) => $q->orderBy('name')])
+            ->get();
+
+        // Class-scoped subject filter (keeps an "Any" default). Same map shape the
+        // dependent-dropdown partial expects.
+        $classSubjects = $classes->mapWithKeys(fn ($c) => [
+            $c->id => $c->subjects->map(fn ($s) => ['id' => $s->id, 'name' => $s->name])->values(),
+        ]);
+
+        $typeOptions = $types->options();
+
+        $questions = collect();
+
+        if ($request->filled('class_id') || $request->filled('subject_id')) {
+            $questions = QuestionBank::assignable()
+                ->when($request->filled('class_id'), fn ($q) => $q->where('school_class_id', $request->class_id))
+                ->when($request->filled('subject_id'), fn ($q) => $q->where('subject_id', $request->subject_id))
+                ->when($request->filled('question_type'), fn ($q) => $q->where('question_type', $request->question_type))
+                ->when($request->filled('difficulty'), fn ($q) => $q->where('difficulty', $request->difficulty))
+                ->orderBy('id', 'desc')
+                ->limit(300)
+                ->get(['id', 'question', 'question_type', 'difficulty', 'marks', 'school_class_id', 'subject_id']);
+        }
+
+        return view('apps.tools.question-paper-generator.questions.online-bank', compact(
+            'classes', 'classSubjects', 'typeOptions', 'questions'
+        ));
+    }
+
+    /** Copy the selected online-bank questions into the QPG bank. */
+    public function importOnlineBank(Request $request, OnlineBankImportService $service): RedirectResponse
+    {
+        $data = $request->validate([
+            'question_ids'   => 'required|array|min:1',
+            'question_ids.*' => 'integer',
+        ]);
+
+        try {
+            $result = $service->import($data['question_ids']);
+        } catch (\Throwable $e) {
+            return back()->with('error', 'Import failed: ' . $e->getMessage());
+        }
+
+        $msg = "Imported {$result['imported']} new " . str('question')->plural($result['imported']) . ' from the Online Exam bank.';
+        if (($result['updated'] ?? 0) > 0) {
+            $msg .= " {$result['updated']} already-imported " . str('question')->plural($result['updated']) . ' refreshed (not duplicated).';
+        }
+        if ($result['skipped'] > 0) {
+            $msg .= " {$result['skipped']} skipped (unsupported type, or missing class/subject).";
+        }
+
+        return redirect()->route('school.apps.qpg.questions.index')
+            ->with($result['skipped'] > 0 ? 'warning' : 'success', $msg);
     }
 
     public function downloadTemplate(): StreamedResponse

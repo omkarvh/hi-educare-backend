@@ -8,8 +8,8 @@
     $fromGallery = isset($readyTemplate) && $readyTemplate ? $readyTemplate : null;
     $initialJson = old('content_json', $isEdit ? $certificateTemplate->content_json : ($fromGallery ? $fromGallery->content_json : null));
     $initialBackJson = old('back_content_json', $isEdit ? $certificateTemplate->back_content_json : null);
-    $curW = old('card_width_mm', $isEdit ? $certificateTemplate->card_width_mm : ($fromGallery ? $fromGallery->card_width_mm : null)) ?: 54;
-    $curH = old('card_height_mm', $isEdit ? $certificateTemplate->card_height_mm : ($fromGallery ? $fromGallery->card_height_mm : null)) ?: 85.6;
+    $curW = old('card_width_mm', $isEdit ? $certificateTemplate->card_width_mm : ($fromGallery ? $fromGallery->card_width_mm : ($defaultW ?? null))) ?: 54;
+    $curH = old('card_height_mm', $isEdit ? $certificateTemplate->card_height_mm : ($fromGallery ? $fromGallery->card_height_mm : ($defaultH ?? null))) ?: 85.6;
     $initialName = old('name', $isEdit ? $certificateTemplate->name : ($fromGallery ? $fromGallery->name : ''));
     $initialType = old('type', $isEdit ? $certificateTemplate->type : ($fromGallery && $fromGallery->category === 'staff_id_card' ? 'staff_id_card' : 'student'));
 
@@ -67,6 +67,18 @@
         ]],
     ];
 
+    // Optional overrides, passed by the Engagement module when it reuses this
+    // designer. Each falls back to the certificate default via ?? , so the
+    // certificate and ID-card flows are byte-for-byte unchanged.
+    $designerFormAction = $designerFormAction
+        ?? ($isEdit ? route('school.certificate-templates.update', $certificateTemplate->id) : route('school.certificate-templates.store'));
+    $designerIndexRoute = $designerIndexRoute ?? route('school.certificate-templates.index');
+    $designerIndexLabel = $designerIndexLabel ?? 'Templates';
+    $typeSelectable     = $typeSelectable ?? true;   // show the "For" Student/Staff select
+    $hiddenType         = $hiddenType ?? null;        // fixed type (e.g. 'engagement')
+    $hiddenCategory     = $hiddenCategory ?? null;    // fixed category (e.g. 'birthday_card')
+    $mergeGroups        = $mergeGroups ?? $fabricPlaceholders;
+
     $fabricConfig = [
         'cardW' => (float) $curW,
         'cardH' => (float) $curH,
@@ -81,7 +93,7 @@
             'photo' => asset('local-cdn-cache/images/sample-photo.svg'),
             'logo' => asset('local-cdn-cache/images/sample-logo.svg'),
         ],
-        'placeholders' => $fabricPlaceholders,
+        'placeholders' => $mergeGroups,
         'contentInputId' => 'content_hidden',
         'jsonInputId' => 'content_json_hidden',
         'thumbInputId' => 'thumbnail_data_hidden',
@@ -166,7 +178,7 @@
 </head>
 <body>
     <form id="designer-form" style="display: flex; flex-direction: column; height: 100%;"
-          action="{{ $isEdit ? route('school.certificate-templates.update', $certificateTemplate->id) : route('school.certificate-templates.store') }}"
+          action="{{ $designerFormAction }}"
           method="POST">
         @csrf
         @if($isEdit) @method('PUT') @endif
@@ -181,18 +193,25 @@
         <input type="hidden" name="thumbnail_data" id="thumbnail_data_hidden">
 
         <header class="cd-header">
-            <a href="{{ route('school.certificate-templates.index') }}" class="cd-back" title="Back to templates (unsaved changes are lost)">
-                <i class="fas fa-chevron-left"></i> Templates
+            <a href="{{ $designerIndexRoute }}" class="cd-back" title="Back (unsaved changes are lost)">
+                <i class="fas fa-chevron-left"></i> {{ $designerIndexLabel }}
             </a>
             <input type="text" name="name" class="cd-name" placeholder="Untitled design — name it here"
                    value="{{ $initialName }}" required>
 
             <div class="cd-meta">
-                <label>For</label>
-                <select name="type" class="cd-select">
-                    <option value="student" {{ $initialType === 'student' ? 'selected' : '' }}>Student</option>
-                    <option value="staff_id_card" {{ $initialType === 'staff_id_card' ? 'selected' : '' }}>Staff</option>
-                </select>
+                @if($typeSelectable)
+                    <label>For</label>
+                    <select name="type" class="cd-select">
+                        <option value="student" {{ $initialType === 'student' ? 'selected' : '' }}>Student</option>
+                        <option value="staff_id_card" {{ $initialType === 'staff_id_card' ? 'selected' : '' }}>Staff</option>
+                    </select>
+                @else
+                    <input type="hidden" name="type" value="{{ $hiddenType }}">
+                @endif
+                @if($hiddenCategory)
+                    <input type="hidden" name="category" value="{{ $hiddenCategory }}">
+                @endif
 
                 <label>Card size (mm)</label>
                 <select id="card_size_preset" class="cd-select">

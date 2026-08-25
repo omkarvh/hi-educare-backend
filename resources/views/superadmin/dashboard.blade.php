@@ -78,6 +78,7 @@
         ['route' => 'superadmin.app-distribution.index',   'text' => 'App Distribution',     'icon' => 'fas fa-mobile-alt',          'grad' => 'grad-emerald', 'cat' => 'content'],
         ['route' => 'superadmin.ai-analytics.index',       'text' => 'AI Analytics',         'icon' => 'fas fa-brain',               'grad' => 'grad-pink',    'cat' => 'content'],
         ['route' => 'superadmin.face-vectors.index',       'text' => 'Face Vectors',         'icon' => 'fas fa-user-check',          'grad' => 'grad-teal',    'cat' => 'content'],
+        ['route' => 'superadmin.nsfw.index',               'text' => 'Content Safety',       'icon' => 'fas fa-shield-alt',          'grad' => 'grad-rose',    'cat' => 'content'],
         ['route' => 'superadmin.theme.index',              'text' => 'Theme Engine',         'icon' => 'fas fa-paint-brush',         'grad' => 'grad-rose',    'cat' => 'content'],
         // Server & health
         ['route' => 'superadmin.health.index',             'text' => 'Server Health',        'icon' => 'fas fa-heartbeat',           'grad' => 'grad-rose',    'cat' => 'server'],

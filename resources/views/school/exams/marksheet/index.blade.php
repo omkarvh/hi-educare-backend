@@ -19,7 +19,7 @@
         <form method="GET" action="{{ route('school.marksheet.index') }}">
             <div class="row">
                 {{-- THE CHANGE: Replaced Exam dropdown with Report Card Setup dropdown --}}
-                <div class="col-md-4">
+                <div class="col-md-3">
                     <div class="form-group">
                         <label for="report_card_setup_id">Report Card Type</label>
                         <select name="report_card_setup_id" id="report_card_setup_id" class="form-control" required>
@@ -30,7 +30,7 @@
                         </select>
                     </div>
                 </div>
-                <div class="col-md-3">
+                <div class="col-md-2">
                     <div class="form-group">
                         <label for="class_id">@term('class')</label>
                         <select name="class_id" id="class_id" class="form-control" required>
@@ -41,7 +41,7 @@
                         </select>
                     </div>
                 </div>
-                <div class="col-md-3">
+                <div class="col-md-2">
                     <div class="form-group">
                         <label for="section_id">@term('section')</label>
                         <select name="section_id" id="section_id" class="form-control" required>
@@ -53,6 +53,11 @@
                             <option value="">-- Select @term('class') First --</option>
                             @endif
                         </select>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="form-group">
+                        @include('school.exams.partials.enrollment_scope_filter', ['scope' => $enrollmentScope ?? 'register'])
                     </div>
                 </div>
                 <div class="col-md-2 align-self-end">
@@ -94,7 +99,7 @@
                 <tr>
                     <td>{{ $student->roll_no }}</td>
                     <td>{{ $student->admission_no }}</td>
-                    <td>{{ $student->full_name }}</td>
+                    <td>{{ $student->full_name }}@include('school.exams.partials.enrollment_badge', ['student' => $student])</td>
                     <td>
                         <form action="{{ route('school.marksheet.generate') }}" method="GET" target="_blank">
                             <input type="hidden" name="student_id" value="{{ $student->id }}">
@@ -128,13 +133,13 @@
     </div>
     <div class="card-body">
 
-        @if($hasNode)
+        @if($hasPdfEngine)
         {{-- Async / Queued option (recommended) --}}
         <div class="alert alert-info">
             <i class="fas fa-info-circle"></i>
             <strong>Recommended:</strong> Use <em>Generate in Background</em> for full classes.
             A notification with the download link will appear in your notification bell (and email) when the PDF is ready — usually within 2–5 minutes.
-            No page timeout, uses Browsershot for pixel-perfect output.
+            No page timeout, and renders through the browser engine for pixel-perfect output.
         </div>
 
         <form action="{{ route('school.marksheet.bulk-download-queued') }}" method="POST" id="queuedBulkForm">
@@ -142,6 +147,7 @@
             <input type="hidden" name="report_card_setup_id" value="{{ $selectedSetupId }}">
             <input type="hidden" name="class_id" value="{{ $selectedClassId }}">
             <input type="hidden" name="section_id" value="{{ $selectedSectionId }}">
+            <input type="hidden" name="enrollment_scope" value="{{ $enrollmentScope ?? 'register' }}">
             <button type="submit" class="btn btn-dark" id="queuedBulkBtn">
                 <i class="fas fa-cloud-upload-alt"></i> Generate in Background
             </button>
@@ -151,7 +157,7 @@
         @else
         <div class="alert alert-warning">
             <i class="fas fa-exclamation-triangle"></i>
-            <strong>Node.js Not Detected:</strong> High-quality background PDF generation is currently disabled because Node.js is not installed or configured on this server. Please use the Legacy (Synchronous) download below.
+            <strong>PDF Engine Not Detected:</strong> High-quality background PDF generation is currently disabled because no Chrome/Chromium browser was found on this server. Please use the Legacy (Synchronous) download below.
         </div>
         @endif
 
@@ -166,6 +172,7 @@
             <input type="hidden" name="report_card_setup_id" value="{{ $selectedSetupId }}">
             <input type="hidden" name="class_id" value="{{ $selectedClassId }}">
             <input type="hidden" name="section_id" value="{{ $selectedSectionId }}">
+            <input type="hidden" name="enrollment_scope" value="{{ $enrollmentScope ?? 'register' }}">
             <button type="submit" class="btn btn-outline-secondary btn-sm" id="syncBulkBtn">
                 <i class="fas fa-download"></i> Download Now (Synchronous)
             </button>

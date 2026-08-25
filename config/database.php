@@ -60,7 +60,10 @@ return [
             'engine' => 'InnoDB',
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 PDO::MYSQL_ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
-            ]) : [],
+            // NOTE: merged AFTER array_filter — array_filter would strip a `false` value.
+            // Set DB_EMULATE_PREPARES=false only on servers whose driver returns integer
+            // columns as strings (emulated prepares on), so PDO hands back native ints.
+            ]) + (env('DB_EMULATE_PREPARES', true) ? [] : [PDO::ATTR_EMULATE_PREPARES => false]) : [],
         ],
 
         'mariadb' => [

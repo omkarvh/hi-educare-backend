@@ -175,7 +175,15 @@
                                 <i class="fas fa-credit-card me-2"></i> Pay Admission Fee Online ({{ $enquiry->school->currency_symbol }}{{ number_format($enquiry->admission_fee, 2) }})
                             </a>
                             @endif
-                            <a href="{{ route('public.admission.status', $enquiry->school->slug) }}" class="btn btn-primary btn-lg shadow-sm" style="background:#4f46e5;border:none">
+                            @if($enquiry->application_no)
+                            {{-- The enquiry form stays short on purpose; the rest of
+                                 the admission details are filled in here, whenever
+                                 the family has them to hand. --}}
+                            <a href="{{ route('public.admission.complete', $enquiry->school->slug) }}" class="btn btn-lg shadow-sm" style="background:#4f46e5;border:none;color:#fff">
+                                <i class="fas fa-clipboard-list me-2"></i> Complete Your Application &amp; Upload Documents
+                            </a>
+                            @endif
+                            <a href="{{ route('public.admission.status', $enquiry->school->slug) }}" class="btn btn-outline-primary btn-lg shadow-sm">
                                 <i class="fas fa-search-location me-2"></i> Track Application Status
                             </a>
                             <a href="{{ route('public.admission.download', $enquiry->id) }}" class="btn btn-dark btn-lg shadow-sm">

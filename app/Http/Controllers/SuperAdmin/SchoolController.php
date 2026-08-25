@@ -318,6 +318,21 @@ class SchoolController extends Controller
             'custom_login_config.font'                   => 'nullable|in:Inter,Lexend,Poppins,Outfit,Plus Jakarta Sans',
             'custom_login_config.button_radius'          => 'nullable|in:rounded-none,rounded-lg,rounded-xl,rounded-full',
             'custom_login_config.footer_text'            => 'nullable|string|max:200',
+
+            // Per-school Firebase app config (white-label / Tier B).
+            'fcm_app_config'                   => 'nullable|array',
+            'fcm_app_config.is_active'         => 'nullable',
+            'fcm_app_config.appId'             => 'nullable|string|max:255',
+            'fcm_app_config.apiKey'            => 'nullable|string|max:255',
+            'fcm_app_config.messagingSenderId' => 'nullable|string|max:255',
+            'fcm_app_config.projectId'         => 'nullable|string|max:255',
+            'fcm_app_config.storageBucket'     => 'nullable|string|max:255',
+            'fcm_app_config.staff'             => 'nullable|array',
+            'fcm_app_config.staff.appId'       => 'nullable|string|max:255',
+            'fcm_app_config.staff.apiKey'      => 'nullable|string|max:255',
+            'fcm_app_config.driver'            => 'nullable|array',
+            'fcm_app_config.driver.appId'      => 'nullable|string|max:255',
+            'fcm_app_config.driver.apiKey'     => 'nullable|string|max:255',
         ]);
 
         $data = [
@@ -388,6 +403,41 @@ class SchoolController extends Controller
         // 4. Update the School Record
         $school->update($data);
 
+        // ── Per-school Firebase app config (white-label / Tier B).
+        // Only the 5 client-config keys; blanks are stripped so they inherit the
+        // platform-global config at resolve time.
+        $fcmInput  = $request->input('fcm_app_config', []);
+        $appConfig = array_filter([
+            'appId'             => $fcmInput['appId'] ?? null,
+            'apiKey'            => $fcmInput['apiKey'] ?? null,
+            'messagingSenderId' => $fcmInput['messagingSenderId'] ?? null,
+            'projectId'         => $fcmInput['projectId'] ?? null,
+            'storageBucket'     => $fcmInput['storageBucket'] ?? null,
+        ], fn ($v) => $v !== null && $v !== '');
+
+        // A school shipping its own apps ships SEVERAL packages — each one's
+        // App ID lives in a nested overlay applied only to that app's logins.
+        foreach (\App\Services\FcmService::OVERLAY_APPS as $overlayApp) {
+            $overlay = array_filter([
+                'appId'  => $fcmInput[$overlayApp]['appId'] ?? null,
+                'apiKey' => $fcmInput[$overlayApp]['apiKey'] ?? null,
+            ], fn ($v) => $v !== null && $v !== '');
+
+            if (!empty($overlay)) {
+                $appConfig[$overlayApp] = $overlay;
+            }
+        }
+
+        if (!empty($appConfig)) {
+            $school->fcmConfig()->updateOrCreate([], [
+                'is_active'  => (bool) ($fcmInput['is_active'] ?? false),
+                'app_config' => $appConfig,
+            ]);
+        } elseif ($school->fcmConfig) {
+            // All fields cleared — drop the override so the school reverts to global.
+            $school->fcmConfig()->delete();
+        }
+
         // 5. THE FIX: Update the associated Admin User Record
         if ($adminUser) {
             $adminUser->update([
@@ -406,27 +456,50 @@ class SchoolController extends Controller
      * default" wipes it (NULL ⇒ inherit). The mobile logo (`logo_override`) is a
      * SEPARATE asset from the web `schools.logo`. Blank fields keep their prior value.
      * See docs/dynamic-branding-plan.md §4.1/§4.6.
+     *
+     * The optional `apps[{key}]` blocks are the PER-APP overlay, stored under
+     * `branding['apps'][{key}]` (docs/per-app-branding-plan.md). They sit beside
+     * the base block and `terms` in the same column, so every write here merges.
      */
     public function updateBranding(Request $request, School $school)
     {
-        $request->validate([
+        $hex = ['nullable', 'regex:/^#[0-9A-Fa-f]{6}$/'];
+
+        $rules = [
             'app_name'         => 'nullable|string|max:40',
-            'colors_primary'   => ['nullable', 'regex:/^#[0-9A-Fa-f]{6}$/'],
-            'colors_secondary' => ['nullable', 'regex:/^#[0-9A-Fa-f]{6}$/'],
-            'colors_tertiary'  => ['nullable', 'regex:/^#[0-9A-Fa-f]{6}$/'],
-            'colors_accent'    => ['nullable', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'colors_primary'   => $hex,
+            'colors_secondary' => $hex,
+            'colors_tertiary'  => $hex,
+            'colors_accent'    => $hex,
             'logo_override'    => 'nullable|image|mimes:png,jpg,jpeg|max:2048',
-        ]);
+        ];
+
+        foreach (\App\Services\BrandingService::appKeys() as $appKey) {
+            $rules["apps.{$appKey}.app_name"] = 'nullable|string|max:40';
+            $rules["apps.{$appKey}.app_logo"] = 'nullable|image|mimes:png,jpg,jpeg|max:2048';
+
+            foreach (\App\Services\BrandingService::tokensFor($appKey) as $token) {
+                $rules["apps.{$appKey}.{$token}"] = $hex;
+            }
+        }
+
+        $request->validate($rules);
 
         $branding = is_array($school->branding) ? $school->branding : [];
 
-        // "Use platform default" → drop the BRAND override (and its logo asset).
-        // The school's academic wording lives in the same column under 'terms'
-        // (see School\SettingController::updateTerminology) and is a different
-        // feature with its own reset — a branding reset must not wipe it.
+        // "Use platform default" → drop the BRAND override (and its logo assets),
+        // including every per-app overlay. The school's academic wording lives in
+        // the same column under 'terms' (see School\SettingController::
+        // updateTerminology) and is a different feature with its own reset — a
+        // branding reset must not wipe it.
         if ($request->boolean('use_platform_default')) {
             if (!empty($branding['logo_override'])) {
                 Storage::disk('public')->delete($branding['logo_override']);
+            }
+            foreach ((array) ($branding['apps'] ?? []) as $block) {
+                if (!empty($block['logo_override'])) {
+                    Storage::disk('public')->delete($block['logo_override']);
+                }
             }
             $terms = $branding['terms'] ?? null;
             $school->update(['branding' => is_array($terms) ? ['terms' => $terms] : null]);
@@ -459,11 +532,96 @@ class SchoolController extends Controller
                 ->store('branding/school_' . $school->id, 'public');
         }
 
+        $branding = $this->mergeSchoolAppOverlays($request, $school, $branding);
+
         $school->update(['branding' => !empty($branding) ? $branding : null]);
         app(\App\Services\BrandingService::class)->flushSchool($school->id);
 
         return redirect()->to(route('superadmin.schools.edit', $school) . '#school-branding')
             ->with('success', 'School branding saved.');
+    }
+
+    /**
+     * Merge the submitted `apps[{key}]` blocks into `branding['apps']`.
+     *
+     * Mirrors the platform-side semantics (SuperAdmin\SettingController::
+     * saveAppOverlays): an app whose block is absent is untouched, unticking
+     * "Customise" REMOVES that app's block (removal is the only way back to
+     * inheriting), and a blank field inside a customised app drops that key —
+     * the UI shows inherited values as placeholders, so blank means inherit.
+     *
+     * @param  array<string, mixed> $branding
+     * @return array<string, mixed>
+     */
+    private function mergeSchoolAppOverlays(Request $request, School $school, array $branding): array
+    {
+        $apps = is_array($branding['apps'] ?? null) ? $branding['apps'] : [];
+
+        foreach (\App\Services\BrandingService::appKeys() as $appKey) {
+            if (!$request->has("apps.{$appKey}")) {
+                continue;
+            }
+
+            $submitted = (array) $request->input("apps.{$appKey}", []);
+            $existing  = is_array($apps[$appKey] ?? null) ? $apps[$appKey] : [];
+
+            // Dropping back to inherit: forget the block and its logo asset.
+            if (empty($submitted['customise'])) {
+                if (!empty($existing['logo_override'])) {
+                    Storage::disk('public')->delete($existing['logo_override']);
+                }
+                unset($apps[$appKey]);
+                continue;
+            }
+
+            $block = [];
+
+            $name = trim((string) ($submitted['app_name'] ?? ''));
+            if ($name !== '') {
+                $block['app_name'] = mb_substr($name, 0, 40);
+            }
+
+            $colors = [];
+            foreach (\App\Services\BrandingService::tokensFor($appKey) as $token) {
+                $value = trim((string) ($submitted[$token] ?? ''));
+                if ($value !== '') {
+                    $colors[$token] = strtoupper($value);
+                }
+            }
+            if ($colors !== []) {
+                $block['colors'] = $colors;
+            }
+
+            // Logo: upload replaces, "remove" clears, otherwise the prior one stays.
+            if ($request->hasFile("apps.{$appKey}.app_logo")) {
+                if (!empty($existing['logo_override'])) {
+                    Storage::disk('public')->delete($existing['logo_override']);
+                }
+                $block['logo_override'] = $request->file("apps.{$appKey}.app_logo")
+                    ->store('branding/school_' . $school->id, 'public');
+            } elseif (!empty($submitted['remove_logo'])) {
+                if (!empty($existing['logo_override'])) {
+                    Storage::disk('public')->delete($existing['logo_override']);
+                }
+            } elseif (!empty($existing['logo_override'])) {
+                $block['logo_override'] = $existing['logo_override'];
+            }
+
+            // An empty block would resolve identically to no block — don't store one.
+            if ($block === []) {
+                unset($apps[$appKey]);
+            } else {
+                $apps[$appKey] = $block;
+            }
+        }
+
+        if ($apps === []) {
+            unset($branding['apps']);
+        } else {
+            $branding['apps'] = $apps;
+        }
+
+        return $branding;
     }
 
     /**
@@ -907,10 +1065,120 @@ class SchoolController extends Controller
         try {
             \Illuminate\Support\Facades\Artisan::call('school:restore', $params);
             $output = \Illuminate\Support\Facades\Artisan::output();
-            
+
             return redirect()->back()->with('restore_output', $output)->with('restore_mode', $mode);
         } catch (\Exception $e) {
             return redirect()->back()->with('error', 'Error running restore command: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * List the school's off-site backups (R2 / B2) available to pull down.
+     * On-demand (AJAX) so the page stays fast; read-only. Telegram is intentionally
+     * excluded — a bot can't enumerate old chat files, so that copy is fetched by hand.
+     */
+    public function offsiteBackups(School $school)
+    {
+        $items    = [];
+        $errors   = [];
+        $localDir = 'school-backups/school_' . $school->id;
+
+        $destinations = \App\Models\SchoolBackupDestination::where('school_id', $school->id)
+            ->where('enabled', true)
+            ->get();
+
+        foreach ($destinations as $dest) {
+            if (! $dest->isS3()) {
+                continue; // Telegram is not enumerable
+            }
+            try {
+                $disk   = $dest->buildDisk();
+                $prefix = rtrim($dest->remotePrefix(), '/');
+
+                foreach ($disk->files($prefix) as $path) {
+                    $name = basename($path);
+                    if (! str_ends_with($name, '.zip') || ! str_starts_with($name, 'backup-')) {
+                        continue;
+                    }
+                    $items[] = [
+                        'destination_id'    => $dest->id,
+                        'destination_label' => $dest->label,
+                        'driver'            => $dest->driverName(),
+                        'path'              => $path,
+                        'name'              => $name,
+                        'size'              => round($disk->size($path) / 1024 / 1024, 2),
+                        'modified'          => Carbon::createFromTimestamp($disk->lastModified($path))->format('d M, Y h:i A'),
+                        'already_local'     => Storage::disk('backups')->exists($localDir . '/' . $name),
+                    ];
+                }
+            } catch (\Throwable $e) {
+                $id       = \App\Support\ErrorId::report("Off-site list ({$dest->driver}) for school #{$school->id}", $e);
+                $errors[] = $dest->label . ': could not connect (Ref: ERR-' . $id . ').';
+            }
+        }
+
+        usort($items, fn ($a, $b) => strcmp($b['name'], $a['name'])); // newest first (timestamped names)
+
+        return response()->json(['ok' => true, 'items' => $items, 'errors' => $errors]);
+    }
+
+    /**
+     * Download one off-site backup into the school's local backup folder so the EXISTING
+     * restore flow can use it. APPENDS — it never deletes or overwrites an existing local
+     * backup (a name clash gets a suffix). Restore itself is unchanged.
+     */
+    public function pullOffsite(Request $request, School $school)
+    {
+        $request->validate([
+            'destination_id' => 'required|integer',
+            'path'           => 'required|string',
+        ]);
+
+        $dest = \App\Models\SchoolBackupDestination::where('school_id', $school->id)
+            ->where('id', $request->destination_id)
+            ->first();
+
+        if (! $dest || ! $dest->isS3()) {
+            return response()->json(['ok' => false, 'message' => 'Off-site destination not found.'], 404);
+        }
+
+        $remotePath = $request->path;
+        $name       = basename($remotePath);
+        if (! str_ends_with($name, '.zip') || ! str_starts_with($name, 'backup-')) {
+            return response()->json(['ok' => false, 'message' => 'Not a valid backup file.'], 422);
+        }
+
+        $localDir  = 'school-backups/school_' . $school->id;
+        $localDisk = Storage::disk('backups');
+
+        // Never overwrite an existing local backup — suffix a clashing name instead.
+        $localName = $name;
+        if ($localDisk->exists($localDir . '/' . $localName)) {
+            $localName = pathinfo($name, PATHINFO_FILENAME) . '-offsite-' . now()->format('His') . '.zip';
+        }
+        $localRel = $localDir . '/' . $localName;
+
+        try {
+            $disk   = $dest->buildDisk();
+            $stream = $disk->readStream($remotePath);
+            $localDisk->writeStream($localRel, $stream);
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+
+            if ($localDisk->size($localRel) !== $disk->size($remotePath)) {
+                $localDisk->delete($localRel);
+                return response()->json(['ok' => false, 'message' => 'Downloaded file size did not match the source; removed the partial file. Please try again.']);
+            }
+
+            return response()->json([
+                'ok'      => true,
+                'message' => "Downloaded \"{$localName}\" to the server. It now appears in Available Backups below — run Dry Run first, then Restore.",
+                'name'    => $localName,
+            ]);
+        } catch (\Throwable $e) {
+            $id = \App\Support\ErrorId::report("Off-site pull for school #{$school->id}", $e);
+            return response()->json(['ok' => false, 'message' => "Download failed. Error ID: ERR-{$id} — share this with support."]);
         }
     }
 }

@@ -82,6 +82,45 @@
         </div>
     </div>
 
+    <hr>
+    <h6 class="text-bold"><i class="fas fa-user-tie"></i> Staff App (Optional)</h6>
+    <p class="text-muted text-sm mb-3">
+        The config above belongs to the <strong>Parent/Student app</strong> package. For correct per-app identity, register the
+        <strong>Staff app</strong> package as a second Android app in the <em>same</em> Firebase project
+        (Project Settings → Your apps → Add app) and paste its App ID here. Leave blank to reuse the parent app's config —
+        push still works, but Google may enforce package checks in future and per-app stats stay merged.
+        Project ID and Sender ID are shared automatically.
+    </p>
+    @php $fcmStaffConfig = json_decode($settings['fcm_app_config_staff'] ?? '{}', true) ?? []; @endphp
+    <div class="row">
+        <div class="col-md-6">
+            <div class="form-group"><label>Staff App ID</label><input type="text" name="fcm_app_config_staff[appId]" class="form-control" placeholder="1:xxxx:android:yyyy (staff package)" value="{{ $fcmStaffConfig['appId'] ?? '' }}"></div>
+        </div>
+        <div class="col-md-6">
+            <div class="form-group"><label>Staff API Key (only if different)</label><input type="text" name="fcm_app_config_staff[apiKey]" class="form-control" placeholder="Inherits main API Key when blank" value="{{ $fcmStaffConfig['apiKey'] ?? '' }}"></div>
+        </div>
+    </div>
+
+    <hr>
+
+    <h6 class="text-bold"><i class="fas fa-bus"></i> Driver App (Optional)</h6>
+    <p class="text-muted text-sm mb-3">
+        Same idea for the <strong>Driver app</strong> package. This one is not cosmetic: the bus-trip
+        reminder ladder pushes to the driver's phone at T-30, T-10 and when a run is overdue, and a
+        wrong App ID means those never arrive. Register the driver package as another Android app in the
+        <em>same</em> Firebase project and paste its App ID here. Project ID and Sender ID are shared
+        automatically.
+    </p>
+    @php $fcmDriverConfig = json_decode($settings['fcm_app_config_driver'] ?? '{}', true) ?? []; @endphp
+    <div class="row">
+        <div class="col-md-6">
+            <div class="form-group"><label>Driver App ID</label><input type="text" name="fcm_app_config_driver[appId]" class="form-control" placeholder="1:xxxx:android:yyyy (driver package)" value="{{ $fcmDriverConfig['appId'] ?? '' }}"></div>
+        </div>
+        <div class="col-md-6">
+            <div class="form-group"><label>Driver API Key (only if different)</label><input type="text" name="fcm_app_config_driver[apiKey]" class="form-control" placeholder="Inherits main API Key when blank" value="{{ $fcmDriverConfig['apiKey'] ?? '' }}"></div>
+        </div>
+    </div>
+
     <div class="tab-save-bar text-right">
         <button type="button" class="btn btn-info" data-toggle="modal" data-target="#testFcmModal">
             <i class="fas fa-paper-plane"></i> Test Push

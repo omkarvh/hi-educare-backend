@@ -15,7 +15,7 @@ class StudentCocurricularGradeController extends Controller
 {
     public function index(Request $request)
     {
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         $sections = collect();
         $students = collect();
         $existingGrades = collect();
@@ -35,12 +35,19 @@ class StudentCocurricularGradeController extends Controller
         $currentSession = app(\App\Services\Academic\AcademicYearService::class)->currentOrNull();
         $exams = $currentSession ? \App\Models\Exam::where('academic_session_id', $currentSession->id)->get() : collect();
 
+        // Default to the full register so a promoted class's grades can still be
+        // entered; 'active' narrows to currently-studying pupils only.
+        $enrollmentScope = $request->input('enrollment_scope') === 'active' ? 'active' : 'register';
+
         if ($selectedClassId && $selectedSectionId && $currentSession) {
-            $students = Student::whereHas('sessions', function ($query) use ($selectedClassId, $selectedSectionId, $currentSession) {
-                $query->where('school_class_id', $selectedClassId)
-                    ->where('section_id', $selectedSectionId)
-                    ->where('academic_session_id', $currentSession->id);
-            })->get();
+            $enr = Student::ENROLLMENT_ALIAS;
+
+            $students = Student::onRegister($currentSession->id)
+                ->withoutExited()
+                ->when($enrollmentScope === 'active', fn ($q) => $q->currentlyStudyingOnly())
+                ->where("{$enr}.school_class_id", $selectedClassId)
+                ->where("{$enr}.section_id", $selectedSectionId)
+                ->get();
 
             $studentIds = $students->pluck('id');
             $existingGradesQuery = StudentCocurricularGrade::whereIn('student_id', $studentIds)
@@ -67,7 +74,8 @@ class StudentCocurricularGradeController extends Controller
             'existingGrades',
             'selectedClassId',
             'selectedSectionId',
-            'selectedExamId'
+            'selectedExamId',
+            'enrollmentScope'
         ));
     }
 

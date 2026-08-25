@@ -21,6 +21,13 @@ use App\Http\Controllers\BackupDownloadController;
 // Change the existing route to this new version
 Route::get('auth/login-from-app/{encodedToken}', [AppToWebLoginController::class, 'loginFromToken'])->name('auth.login-from-app');
 
+// NSFW scan harness — a bare page that loads the public NSFW model so the
+// headless-Chrome scan engine (App\Services\Nsfw\NsfwChromeEngine) can drive it
+// over CDP. Exposes NO data (only runs a public model on images fed in via CDP),
+// so it is intentionally public — it must be reachable by the local Chrome
+// without a session.
+Route::view('_nsfw/scan-harness', 'nsfw.harness')->name('nsfw.harness');
+
 
 // Private media (PII documents) — signed, short-lived, non-symlinked. Only
 // App\Support\Media::signedUrl() mints these links; the `signed` middleware
@@ -104,6 +111,12 @@ Route::get('/results', [PublicResultController::class, 'landing'])->name('public
 Route::post('/results/lookup', [PublicResultController::class, 'lookup'])->middleware('throttle:20,1')->name('public.results.lookup');
 Route::get('/results/{exam}/summary', [PublicResultController::class, 'summary'])->name('public.results.summary');
 
+// Public (no-login) survey responding for external audiences (P3). Token-resolved,
+// rate-limited. /sv/ avoids the /s/{school_slug} website namespace above.
+Route::get('/sv/{token}', [\App\Http\Controllers\Public\SurveyController::class, 'show'])->name('public.survey.show');
+Route::post('/sv/{token}', [\App\Http\Controllers\Public\SurveyController::class, 'submit'])->middleware('throttle:20,1')->name('public.survey.submit');
+Route::get('/sv/{token}/done', [\App\Http\Controllers\Public\SurveyController::class, 'done'])->name('public.survey.done');
+
 Route::get('/', [HomeController::class, 'index'])->name('home');
 
 Route::get('/dashboard', RedirectController::class)->middleware(['auth', 'verified'])->name('dashboard');
@@ -130,6 +143,13 @@ Route::match(['get', 'post'], '/webhooks/sms/{provider}', [\App\Http\Controllers
 // =========================================================================
 Route::get('/verify/receipt/{receipt_no}', [ReceiptVerificationController::class, 'verify'])
     ->name('receipt.verify');
+
+// Public admit card verification — the target of the QR printed on the card.
+// `signed` is load-bearing: it makes the link unguessable and its student/exam
+// pair tamper-proof. Never relax it to a plain route.
+Route::get('/verify/admit-card/{student}/{exam}', [\App\Http\Controllers\Public\AdmitCardVerificationController::class, 'verify'])
+    ->name('admit-card.verify')
+    ->middleware('signed');
 
 // Email Broadcast Tracking
 Route::get('/broadcast/track/{broadcast}/{user}', [\App\Http\Controllers\Public\BroadcastTrackingController::class, 'trackOpen'])
@@ -181,6 +201,15 @@ Route::post('/apply/{slug}', [AdmissionController::class, 'store'])->name('publi
 // Applicant self-service status page (no login).
 Route::get('/apply/{slug}/status', [AdmissionController::class, 'statusForm'])->name('public.admission.status');
 Route::post('/apply/{slug}/status', [AdmissionController::class, 'statusLookup'])->name('public.admission.status.lookup');
+// Applicant self-fill: finish the admission application + upload documents,
+// identified by application no. + the mobile number applied with. Throttled —
+// it is unauthenticated, it WRITES, and that pair is guessable given attempts.
+Route::get('/apply/{slug}/complete', [\App\Http\Controllers\Public\ApplicationCompletionController::class, 'form'])
+    ->name('public.admission.complete');
+Route::post('/apply/{slug}/complete', [\App\Http\Controllers\Public\ApplicationCompletionController::class, 'open'])
+    ->middleware('throttle:10,1')->name('public.admission.complete.open');
+Route::post('/apply/{slug}/complete/save', [\App\Http\Controllers\Public\ApplicationCompletionController::class, 'save'])
+    ->middleware('throttle:20,1')->name('public.admission.complete.save');
 // Online admission-fee payment (gateway checkout + server-side verification).
 Route::get('/apply/{slug}/pay/{enquiry}', [AdmissionController::class, 'pay'])->name('public.admission.pay');
 Route::post('/apply/{slug}/pay/{enquiry}/verify', [AdmissionController::class, 'verifyOnlinePayment'])->name('public.admission.pay.verify');

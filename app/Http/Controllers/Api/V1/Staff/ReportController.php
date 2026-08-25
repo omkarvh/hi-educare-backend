@@ -158,6 +158,7 @@ class ReportController extends Controller
                     ->join('school_classes', 'student_session.school_class_id', '=', 'school_classes.id')
                     ->selectRaw('school_classes.name as label, SUM(student_fees.paid_amount) as paid, SUM(student_fees.due_amount) as due')
                     ->groupBy('school_classes.name')
+                    ->orderByRaw('MIN(' . \App\Models\SchoolClass::levelOrderSql() . ')')
                     ->orderBy('school_classes.name')
                     ->get();
             }

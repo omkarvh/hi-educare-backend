@@ -151,4 +151,45 @@ class StripeGateway extends AbstractGateway
 
         return false;
     }
+
+    /** Verification is a server-to-server retrieve, so the proof cannot be forged. */
+    public static function supportsInstantVerify(): bool
+    {
+        return true;
+    }
+
+    public function paymentOrderId(array $paymentData): ?string
+    {
+        return $paymentData['session_id'] ?? $paymentData['order_id'] ?? $paymentData['payment_id'] ?? null;
+    }
+
+    /**
+     * The amount Stripe actually collected, in major units. verifyPayment() was
+     * already logging this figure and then throwing it away.
+     */
+    public function fetchPaidAmount(array $paymentData): ?float
+    {
+        $paymentIntentId = $paymentData['session_id'] ?? $paymentData['order_id'] ?? $paymentData['payment_id'] ?? null;
+        if (!$paymentIntentId) {
+            return null;
+        }
+
+        try {
+            if (str_starts_with($paymentIntentId, 'pi_')) {
+                $intent = \Stripe\PaymentIntent::retrieve($paymentIntentId);
+                if ($intent->status === 'succeeded') {
+                    return ((float) $intent->amount) / 100;
+                }
+            } else {
+                $session = Session::retrieve($paymentIntentId);
+                if ($session->payment_status === 'paid') {
+                    return ((float) $session->amount_total) / 100;
+                }
+            }
+        } catch (\Exception $e) {
+            Log::error("Stripe fetchPaidAmount failed for {$paymentIntentId}: " . $e->getMessage());
+        }
+
+        return null;
+    }
 }

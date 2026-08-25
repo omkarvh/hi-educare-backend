@@ -18,7 +18,7 @@ class SyllabusController extends Controller
 {
     public function index(Request $request): View
     {
-        $classes = SchoolClass::all(); // Auto-scoped via BelongsToSchool trait
+        $classes = SchoolClass::orderedByLevel()->get(); // Auto-scoped via BelongsToSchool trait
         $selected_class_id = $request->get('class_id');
         $selected_subject_id = $request->get('subject_id');
         $subjects = collect();

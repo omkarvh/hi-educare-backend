@@ -18,6 +18,9 @@ use Illuminate\Support\Facades\Log;
  */
 class CommsTopupService
 {
+    /** Credited by a human (superadmin approval of an offline/QR transfer). */
+    public const METHOD_MANUAL = 'manual';
+
     public function __construct(private CommsWalletService $wallet)
     {
     }
@@ -53,7 +56,17 @@ class CommsTopupService
      */
     public function creditTopup(CommsTopupOrder $order, string $paymentId, string $method, ?array $payload = null, ?float $verifiedAmount = null): bool
     {
-        // SECURITY: reject if the verified paid amount doesn't match the order.
+        // SECURITY: $verifiedAmount must be what the GATEWAY says was paid.
+        //
+        // Callers used to pass $order->amount here, which made the comparison
+        // below abs(X - X) — a check that could never fail. Anything that is not
+        // an explicit human-approved credit must now prove the amount, or it is
+        // refused outright rather than silently trusted.
+        if ($verifiedAmount === null && $method !== self::METHOD_MANUAL) {
+            Log::critical("SECURITY ALERT: Comms top-up rejected — no gateway-verified amount. Order: {$order->id}, Method: {$method}");
+            return false;
+        }
+
         if ($verifiedAmount !== null && abs((float) $order->amount - $verifiedAmount) > 0.01) {
             Log::critical("SECURITY ALERT: Comms top-up rejected — amount mismatch. Order: {$order->id}, Expected: {$order->amount}, Paid: {$verifiedAmount}");
             return false;

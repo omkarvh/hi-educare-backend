@@ -34,12 +34,10 @@ class CbcReportService
         $studentSession = $student->sessions()->where('academic_session_id', $sessionId)->first();
         $section = $studentSession?->section;
 
-        // Try to find a class teacher (Coordinator or first assigned teacher)
-        $classTeacher = null;
-        if ($section) {
-            $classTeacher = \App\Models\Staff::whereHas('assignedSections', fn($q) => $q->where('section_id', $section->id))
-                ->first();
-        }
+        // The appointed section in-charge, else the class coordinator, else any
+        // subject teacher. Going straight to the pivot printed a random subject
+        // teacher's name on the report even when a section in-charge existed.
+        $classTeacher = $section?->primaryTeacher();
 
         // Get all subjects the student takes
         $subjects = Subject::orderBy('name')->get()

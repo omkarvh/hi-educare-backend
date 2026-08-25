@@ -38,8 +38,9 @@ class WhiteboardTool extends BaseTool
         return ['school_admin', 'teacher', 'receptionist']; // Roles allowed to create boards
     }
 
+    /** Must be a key from config/apps.php — anything else falls out of every gallery filter. */
     public function category(): string
     {
-        return 'Academic';
+        return 'academic';
     }
 }

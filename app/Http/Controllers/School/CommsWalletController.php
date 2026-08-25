@@ -56,11 +56,15 @@ class CommsWalletController extends Controller
             ->where('status', 'sent')
             ->count();
 
-        // Active platform gateways for the top-up payment-method picker.
+        // Active platform gateways for the top-up payment-method picker — limited
+        // to the ones a top-up can actually be completed with. Listing all 43
+        // meant picking Cashfree/UPI QR/M-Pesa led to a dead checkout page.
         $paymentGateways = [];
         try {
             $paymentGateways = $this->gatewayManager->getActivePlatformGateways()
                 ->pluck('name')
+                ->filter(fn (string $name) => $this->supportsWalletTopup($name))
+                ->values()
                 ->all();
         } catch (\Throwable $e) {
             Log::warning('Comms wallet: could not list platform gateways: ' . $e->getMessage());
@@ -85,22 +89,29 @@ class CommsWalletController extends Controller
         $currencyCode = platform_currency_code();
 
         try {
-            $activeGateways = $this->gatewayManager->getActivePlatformGateways();
+            // Only gateways a top-up can actually be completed with — the same
+            // filter the picker uses, re-applied here so a hand-crafted POST
+            // can't start an order that dead-ends at checkout.
+            $activeGateways = $this->gatewayManager->getActivePlatformGateways()
+                ->filter(fn ($g) => $this->supportsWalletTopup($g->name))
+                ->values();
+
             if ($activeGateways->isEmpty()) {
-                Log::error('Comms top-up: no active platform gateway configured.');
+                Log::error('Comms top-up: no active platform gateway supports wallet top-up.');
                 return back()->with('error', 'Online payment is currently unavailable. Please contact support.');
             }
 
-            // The school may pick any ACTIVE platform gateway; anything else
-            // (or no choice) falls back to the first active one.
+            // The school may pick any supported gateway; anything else
+            // (or no choice) falls back to the first supported one.
             $gateway = $activeGateways->first();
             if ($request->filled('gateway')) {
                 $chosen = $activeGateways->first(
                     fn ($g) => strcasecmp($g->name, (string) $request->gateway) === 0
                 );
-                if ($chosen) {
-                    $gateway = $chosen;
+                if (!$chosen) {
+                    return back()->with('error', 'That payment method is not available for wallet top-ups. Please choose another.');
                 }
+                $gateway = $chosen;
             }
             $gatewayData = $this->gatewayManager->getInstanceByName($gateway->name);
             if (!$gatewayData) {
@@ -112,6 +123,10 @@ class CommsWalletController extends Controller
             $notes = [
                 'type'      => 'comms_topup',
                 'school_id' => $school->id,
+                // Gateways that leave the page must come back HERE, not to the
+                // subscription success page. {order_id} is substituted by the
+                // gateway where it supports the placeholder.
+                'return_url' => route('school.comms.callback', ['order_id' => '{order_id}']),
             ];
 
             $gatewayOrder = $paymentGateway->createOrder($amount, $currencyCode, $receiptId, $notes);
@@ -150,12 +165,26 @@ class CommsWalletController extends Controller
         $payload = $order->payload ?? [];
         $gatewayOrder = $payload['gateway_response'] ?? [];
 
-        // Redirect-based gateways (Stripe Checkout, Flutterwave, etc.)
+        // Redirect-based gateways (Stripe Checkout, Flutterwave, etc.) hand us a
+        // URL to send the browser to. Checked first because it is flow-agnostic.
         if (!empty($gatewayOrder['checkout_url'])) {
             return redirect()->away($gatewayOrder['checkout_url']);
         }
 
-        // Standard JS checkout (Razorpay-style): need the public key_id.
+        // Everything else needs a gateway-specific script partial. This page used
+        // to load the Razorpay SDK for EVERY gateway, so a Cashfree/UPI/M-Pesa
+        // order rendered a Razorpay modal keyed with the wrong credentials.
+        $scriptPartial = self::checkoutPartialFor($order->gateway_name);
+
+        if (!$scriptPartial) {
+            Log::warning("Comms checkout: no checkout partial for gateway {$order->gateway_name} (order {$order->id}).");
+
+            return redirect()->route('school.comms.index')->with(
+                'error',
+                "{$order->gateway_name} can't be used for wallet top-ups yet. Please choose another payment method."
+            );
+        }
+
         $keyId = null;
         try {
             $gatewayData = $this->gatewayManager->getInstanceByName($order->gateway_name);
@@ -173,7 +202,41 @@ class CommsWalletController extends Controller
             'keyId'          => $keyId,
             'currencyCode'   => $order->currency,
             'currencySymbol' => $this->currencySymbol(),
+            'gatewayName'    => $order->gateway_name,
+            'scriptPartial'  => $scriptPartial,
+            // The raw createOrder() response, so each partial can read its own
+            // extras (Cashfree's payment_session_id, PayU's params, ...) without
+            // the controller growing a branch per gateway.
+            'gatewayOrder'   => $gatewayOrder,
         ]);
+    }
+
+    /**
+     * The Blade partial that drives this gateway's client-side checkout, or null
+     * when we have none. Self-describing on purpose: dropping a new partial into
+     * school/comms/checkout-scripts/ is all it takes to enable a gateway here,
+     * and a gateway with no partial is filtered out of the picker upstream.
+     */
+    private static function checkoutPartialFor(string $gatewayName): ?string
+    {
+        $partial = 'school.comms.checkout-scripts.' . strtolower($gatewayName);
+
+        return view()->exists($partial) ? $partial : null;
+    }
+
+    /**
+     * Can a top-up actually be completed with this gateway? Redirect gateways
+     * hand off to a hosted page; anything else needs a checkout partial.
+     */
+    private function supportsWalletTopup(string $gatewayName): bool
+    {
+        $className = "App\\Services\\Gateways\\{$gatewayName}Gateway";
+
+        if (!class_exists($className)) {
+            return false;
+        }
+
+        return $className::flow() === 'redirect' || self::checkoutPartialFor($gatewayName) !== null;
     }
 
     /**
@@ -182,44 +245,65 @@ class CommsWalletController extends Controller
     public function verify(Request $request)
     {
         $request->validate([
-            'provider'     => 'required',
             'order_id'     => 'required',
             'payment_data' => 'required|array',
         ]);
 
         try {
-            $gatewayData = $this->gatewayManager->getInstanceByName(ucfirst($request->provider));
+            // Resolve the order FIRST, then take the gateway from the ORDER — never
+            // from the request. Trusting a caller-supplied `provider` let anyone
+            // nominate a lenient gateway to validate a payment it never handled.
+            $order = CommsTopupOrder::where('provider_order_id', $request->order_id)
+                ->where('school_id', Auth::user()->school_id)
+                ->firstOrFail();
+
+            $gatewayData = $this->gatewayManager->getInstanceByName($order->gateway_name);
             if (!$gatewayData) {
                 return response()->json(['success' => false, 'message' => 'Gateway not found'], 404);
             }
 
             $gateway = $gatewayData['gateway'];
+
+            // Everything below arrives from the browser and is forgeable. Only a
+            // gateway that checks a signature over our own order, or does a
+            // server-to-server lookup, may credit from here. Manual/QR gateways
+            // are credited by a human instead — see the wallet admin screen.
+            if (!$gateway::supportsInstantVerify()) {
+                Log::warning("Comms top-up: instant verify refused for gateway {$gatewayData['name']} (not signature-backed).");
+                return response()->json([
+                    'success' => false,
+                    'message' => 'This payment method is confirmed manually. Your top-up will be credited once the payment is checked.',
+                ], 422);
+            }
+
             if (!$gateway->verifyPayment($request->payment_data)) {
                 return response()->json(['success' => false, 'message' => 'Verification failed'], 400);
             }
 
-            $order = CommsTopupOrder::where('provider_order_id', $request->order_id)
-                ->where('school_id', Auth::user()->school_id)
-                ->firstOrFail();
-
-            // Order-swap guard: payment proof must belong to THIS order.
-            if ($request->provider === 'razorpay') {
-                $paymentOrderId = $request->payment_data['razorpay_order_id'] ?? null;
-                if ($paymentOrderId !== $order->provider_order_id) {
-                    Log::critical("Security Alert: Comms top-up order ID mismatch. School: {$order->school_id}, Expected: {$order->provider_order_id}, Got: {$paymentOrderId}");
-                    return response()->json(['success' => false, 'message' => 'Invalid Payment Data: Order ID Mismatch'], 400);
-                }
+            // Order-swap guard, asked of the gateway rather than hardcoded per
+            // provider — a new gateway is covered the day it is added.
+            $proofOrderId = $gateway->paymentOrderId($request->payment_data);
+            if ($proofOrderId === null || $proofOrderId !== $order->provider_order_id) {
+                Log::critical("Security Alert: Comms top-up order ID mismatch. School: {$order->school_id}, Expected: {$order->provider_order_id}, Got: " . var_export($proofOrderId, true));
+                return response()->json(['success' => false, 'message' => 'Invalid Payment Data: Order ID Mismatch'], 400);
             }
-            if ($request->provider === 'stripe') {
-                $sessionId = $request->payment_data['session_id'] ?? null;
-                if ($sessionId !== $order->provider_order_id) {
-                    return response()->json(['success' => false, 'message' => 'Invalid Payment Data: Session ID Mismatch'], 400);
-                }
+
+            // Ask the GATEWAY what was actually paid. Passing $order->amount here
+            // is what made the downstream amount check a no-op.
+            $paidAmount = $gateway->fetchPaidAmount($request->payment_data);
+            if ($paidAmount === null) {
+                Log::error("Comms top-up: {$gatewayData['name']} could not confirm the paid amount for order {$order->id}.");
+                return response()->json([
+                    'success' => false,
+                    'message' => 'We could not confirm the payment amount. If money was debited it will be credited automatically shortly.',
+                ], 400);
             }
 
             $paymentId = $request->payment_data['razorpay_payment_id'] ?? $request->payment_data['session_id'] ?? 'unknown_' . time();
 
-            $this->topupService->creditTopup($order, $paymentId, 'instant', $request->payment_data, (float) $order->amount);
+            if (!$this->topupService->creditTopup($order, $paymentId, 'instant', $request->payment_data, $paidAmount)) {
+                return response()->json(['success' => false, 'message' => 'Payment could not be credited. Support has been notified.'], 400);
+            }
 
             return response()->json(['success' => true, 'message' => 'Wallet topped up successfully!']);
         } catch (\Exception $e) {
@@ -229,23 +313,36 @@ class CommsWalletController extends Controller
     }
 
     /**
-     * Callback from redirect-based gateways (Flutterwave, etc.).
+     * Return landing for any gateway that leaves the page (Flutterwave's
+     * status/tx_ref, Cashfree's order_id, ...).
+     *
+     * Deliberately shape-agnostic: the reference is whichever of the known
+     * parameters is present, and everything after that is decided server-side.
+     * The old version only understood Flutterwave, so a Cashfree return simply
+     * fell through as "Invalid callback data".
      */
     public function handleGatewayCallback(Request $request)
     {
-        $status = $request->status ?? null;
-        $txRef = $request->tx_ref ?? null;     // our provider_order_id
-        $txId = $request->transaction_id ?? null;
+        $reference = $request->input('tx_ref')
+            ?? $request->input('order_id')
+            ?? $request->input('cf_order_id');
 
-        if (!$status || !$txRef) {
+        if (!$reference) {
             return redirect()->route('school.comms.index')->with('error', 'Invalid callback data.');
         }
-        if ($status !== 'successful') {
+
+        // Only an explicit failure is treated as one. A missing status is normal
+        // for gateways that just bounce the browser back — those are settled by
+        // the server-side check below, not by the query string.
+        $status = $request->input('status');
+        if ($status !== null && !in_array(strtolower($status), ['successful', 'success', 'paid', 'ok'], true)) {
             return redirect()->route('school.comms.index')->with('error', 'Payment was cancelled or failed.');
         }
 
+        $txId = $request->input('transaction_id') ?? $reference;
+
         try {
-            $order = CommsTopupOrder::where('provider_order_id', $txRef)->firstOrFail();
+            $order = CommsTopupOrder::where('provider_order_id', $reference)->firstOrFail();
             if ($order->status === CommsTopupOrder::STATUS_PAID) {
                 return redirect()->route('school.comms.index')->with('message', 'Top-up already credited.');
             }
@@ -255,9 +352,28 @@ class CommsWalletController extends Controller
                 throw new \Exception("Gateway {$order->gateway_name} not configured.");
             }
 
-            if ($gatewayData['gateway']->verifyPayment(['transaction_id' => $txId, 'tx_ref' => $txRef])) {
-                $this->topupService->creditTopup($order, (string) $txId, 'online_redirect', $request->all(), (float) $order->amount);
-                return redirect()->route('school.comms.index')->with('success', 'Payment successful! Wallet credited.');
+            // A redirect callback is just a URL the browser was sent to — its query
+            // string proves nothing on its own. Re-verify server-side, then take the
+            // amount from the gateway, never from our own order row.
+            $proof = ['transaction_id' => $txId, 'tx_ref' => $reference, 'order_id' => $reference];
+
+            if ($gatewayData['gateway']->verifyPayment($proof)) {
+                $paidAmount = $gatewayData['gateway']->fetchPaidAmount($proof);
+
+                if ($paidAmount === null) {
+                    // Verified as successful but the amount is unconfirmed. The
+                    // signed webhook is the backup path and creditTopup() is
+                    // idempotent, so waiting is safe — inventing a figure is not.
+                    Log::warning("Comms top-up: {$order->gateway_name} verified order {$order->id} but could not report the amount; leaving it to the webhook.");
+                    return redirect()->route('school.comms.index')
+                        ->with('message', 'Payment received. Your balance will update as soon as the payment is confirmed.');
+                }
+
+                if ($this->topupService->creditTopup($order, (string) $txId, 'online_redirect', $request->all(), $paidAmount)) {
+                    return redirect()->route('school.comms.index')->with('success', 'Payment successful! Wallet credited.');
+                }
+
+                return redirect()->route('school.comms.index')->with('error', 'Payment could not be credited. Please contact support.');
             }
 
             return redirect()->route('school.comms.index')->with('error', 'Payment verification failed.');

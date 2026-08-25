@@ -32,6 +32,8 @@
                 <th>@term('class') (@term('section'))</th>
                 <th>Outcome</th>
                 <th>Gender</th>
+                <th>Birth Date</th>
+                <th>Age</th>
                 <th>Father's Phone</th>
             </tr>
         </thead>
@@ -43,6 +45,8 @@
                 <td>{{ $student->sessions->first()->schoolClass->name ?? '' }} ({{ $student->sessions->first()->section->name ?? '' }})</td>
                 <td>{{ \App\Models\StudentSession::outcomeLabel($student->enrollment_status) }}</td>
                 <td>{{ $student->gender }}</td>
+                <td>{{ optional($student->date_of_birth)->format('d-M-Y') ?? '—' }}</td>
+                <td>{{ $student->date_of_birth ? \Carbon\Carbon::parse($student->date_of_birth)->age : '—' }}</td>
                 <td>{{ $student->father_phone }}</td>
             </tr>
             @endforeach

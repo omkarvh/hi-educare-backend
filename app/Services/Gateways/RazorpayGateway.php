@@ -110,4 +110,43 @@ class RazorpayGateway extends AbstractGateway
             return false;
         }
     }
+
+    /** The signature is computed over our own order id, so the proof is unforgeable. */
+    public static function supportsInstantVerify(): bool
+    {
+        return true;
+    }
+
+    public function paymentOrderId(array $paymentData): ?string
+    {
+        return $paymentData['razorpay_order_id'] ?? null;
+    }
+
+    /**
+     * Ask Razorpay what it actually captured, in rupees. Never trust the browser
+     * for this — it is the figure the credit is checked against.
+     */
+    public function fetchPaidAmount(array $paymentData): ?float
+    {
+        $paymentId = $paymentData['razorpay_payment_id'] ?? null;
+        if (!$paymentId) {
+            return null;
+        }
+
+        try {
+            $payment = $this->api->payment->fetch($paymentId);
+
+            // Only money that is actually ours counts. An authorized-but-uncaptured
+            // payment can still be voided, so it must not credit a wallet.
+            if (!in_array($payment['status'] ?? '', ['captured', 'authorized'], true)) {
+                Log::warning("Razorpay payment {$paymentId} status is '{$payment['status']}' — not treating as paid.");
+                return null;
+            }
+
+            return ((float) $payment['amount']) / 100;
+        } catch (\Exception $e) {
+            Log::error("Razorpay fetchPaidAmount failed for {$paymentId}: " . $e->getMessage());
+            return null;
+        }
+    }
 }

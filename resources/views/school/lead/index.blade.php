@@ -87,6 +87,14 @@
                             <option value="yes" {{ ($filters['converted'] ?? '') === 'yes' ? 'selected' : '' }}>Converted</option>
                         </select>
                     </div>
+                    <div class="form-group col-md-2 mb-2">
+                        <label class="small text-muted mb-1">Application</label>
+                        <select name="ready" class="form-control form-control-sm">
+                            <option value="">All</option>
+                            <option value="yes" {{ ($filters['ready'] ?? '') === 'yes' ? 'selected' : '' }}>Ready to admit</option>
+                            <option value="no" {{ ($filters['ready'] ?? '') === 'no' ? 'selected' : '' }}>Incomplete</option>
+                        </select>
+                    </div>
                     <div class="form-group col-md-3 mb-2">
                         <button type="submit" class="btn tpl-btn-primary btn-sm"><i class="fas fa-filter mr-1"></i> Apply</button>
                         <a href="{{ route('school.leads.index') }}" class="btn tpl-btn-ghost btn-sm"><i class="fas fa-times mr-1"></i> Reset</a>
@@ -139,6 +147,7 @@
                             <th>Stage</th>
                             <th>Owner</th>
                             <th class="text-center">Tasks</th>
+                            <th class="text-center">Application</th>
                             <th>Status</th>
                             <th>{!! $sortLink('created_at', 'Added') !!}</th>
                             <th class="text-right">View</th>
@@ -174,6 +183,16 @@
                                 <td class="text-center">
                                     @if($lead->open_tasks_count > 0)<span class="badge badge-warning">{{ $lead->open_tasks_count }}</span>@else<span class="text-muted">—</span>@endif
                                 </td>
+                                <td class="text-center">
+                                    @php($pct = optional($lead->application)->completeness_pct)
+                                    @if($pct === 100)
+                                        <span style="background:#dcfce7;color:#15803d;font-size:.68rem;font-weight:600;padding:2px 9px;border-radius:20px" title="Ready to admit"><i class="fas fa-bolt mr-1"></i>Ready</span>
+                                    @elseif($pct !== null)
+                                        <span style="background:#fef3c7;color:#b45309;font-size:.68rem;font-weight:600;padding:2px 9px;border-radius:20px">{{ $pct }}%</span>
+                                    @else
+                                        <span class="text-muted">—</span>
+                                    @endif
+                                </td>
                                 <td>
                                     @if($lead->converted_student_id)
                                         <span style="background:#dcfce7;color:#15803d;font-size:.68rem;font-weight:600;padding:2px 9px;border-radius:20px"><i class="fas fa-check mr-1"></i>Converted</span>
@@ -182,10 +201,15 @@
                                     @endif
                                 </td>
                                 <td style="white-space:nowrap" class="text-muted">{{ optional($lead->created_at)->format('d M Y') ?? '—' }}</td>
-                                <td class="text-right"><a href="{{ route('school.leads.show', $lead->id) }}" class="btn btn-link btn-sm p-0"><i class="fas fa-external-link-alt"></i></a></td>
+                                <td class="text-right" style="white-space:nowrap">
+                                    @if(!$lead->converted_student_id && auth()->user()->can('lead.convert'))
+                                        <a href="{{ route('school.leads.convert.review', $lead->id) }}" class="btn btn-link btn-sm p-0 mr-2" title="Convert to student"><i class="fas fa-user-plus"></i></a>
+                                    @endif
+                                    <a href="{{ route('school.leads.show', $lead->id) }}" class="btn btn-link btn-sm p-0" title="Open lead"><i class="fas fa-external-link-alt"></i></a>
+                                </td>
                             </tr>
                         @empty
-                            <tr><td colspan="11" class="text-center text-muted py-5" style="font-size:.9rem">
+                            <tr><td colspan="12" class="text-center text-muted py-5" style="font-size:.9rem">
                                 <i class="fas fa-inbox mr-1"></i> No leads match these filters.
                             </td></tr>
                         @endforelse

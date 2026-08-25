@@ -163,6 +163,9 @@
                         <div class="col-md-4"><div class="form-check"><input type="checkbox" name="sections_show_instructions" value="1" class="form-check-input" {{ ($config['sections']['show_per_section_instructions'] ?? true) ? 'checked' : '' }}><label class="form-check-label">Section Instructions</label></div></div>
                         <div class="col-md-4 mt-2"><div class="form-check"><input type="checkbox" name="sections_page_break" value="1" class="form-check-input" {{ ($config['sections']['page_break_between_sections'] ?? false) ? 'checked' : '' }}><label class="form-check-label">Page Break Between Sections</label></div></div>
                         <div class="col-md-4 mt-2"><div class="form-check"><input type="checkbox" name="cover_page_watermark" value="1" class="form-check-input" {{ ($config['cover_page']['show_watermark'] ?? false) ? 'checked' : '' }}><label class="form-check-label">Show Watermark</label></div></div>
+                        <div class="col-md-4 mt-2"><div class="form-check"><input type="checkbox" name="student_info_show" value="1" class="form-check-input" {{ ($config['student_info']['show'] ?? true) ? 'checked' : '' }}><label class="form-check-label">Candidate Info (Roll No / Name / Date)</label></div></div>
+                        <div class="col-md-4 mt-2"><div class="form-check"><input type="checkbox" name="footer_page_numbers" value="1" class="form-check-input" {{ ($config['footer']['show_page_numbers'] ?? true) ? 'checked' : '' }}><label class="form-check-label">Page Numbers in Footer</label></div></div>
+                        <div class="col-md-4 mt-2"><div class="form-check"><input type="checkbox" name="sections_answer_space" value="1" class="form-check-input" {{ ($config['sections']['answer_space'] ?? false) ? 'checked' : '' }}><label class="form-check-label">Answer Space (ruled lines for written answers)</label></div></div>
                     </div>
                 </div>
             </div>

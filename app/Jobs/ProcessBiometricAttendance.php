@@ -42,6 +42,9 @@ class ProcessBiometricAttendance implements ShouldQueue, ShouldBeUnique
     /** @var array<string, object|null> Cached user mappings keyed by "device_id|user_id" */
     private array $mappingCache = [];
 
+    /** @var array<int, string> Cached per-device direction (in|out|auto) keyed by device_id */
+    private array $directionCache = [];
+
     /** Shared attendance write engine (first-in/last-out) — resolved at handle time. */
     private ?AttendancePunchService $punch = null;
 
@@ -164,25 +167,80 @@ class ProcessBiometricAttendance implements ShouldQueue, ShouldBeUnique
     }
 
     /**
-     * Determine punch type based on school time windows and log timestamp.
+     * Decide whether a punch is an IN or an OUT. Resolution order:
      *
-     * Returns: 'punch_in' | 'punch_out' | 'ignored'
+     *   1. Per-DEVICE direction override — an entry gate set to "Check-IN only"
+     *      is always IN, an exit gate always OUT, regardless of anything else.
+     *   2. The school's punch mode:
+     *        device → trust the in/out the machine sent (log->status)
+     *        window → classify by the biometric_punch_* time windows
+     *        auto   → smart first-in / last-out (returns 'auto')
+     *      When the mode is unset we keep the LEGACY behaviour (window if the
+     *      four windows are configured, else auto) so nothing changes silently.
+     *
+     * Returns: 'punch_in' | 'punch_out' | 'auto' | 'ignored'
      */
     private function determinePunchType(BiometricLog $log, School $school, array $logsByUserDate): string
     {
-        $hasWindows = $school->biometric_punch_in_start
-            && $school->biometric_punch_in_end
-            && $school->biometric_punch_out_start
-            && $school->biometric_punch_out_end;
+        // 1. Hardware role wins.
+        $direction = $this->deviceDirection($log->biometric_device_id);
+        if ($direction === 'in') {
+            return 'punch_in';
+        }
+        if ($direction === 'out') {
+            return 'punch_out';
+        }
 
-        if ($hasWindows) {
-            // Scenario A: Time-window based mapping
+        // 2. School mode (with legacy fallback when unset).
+        $mode = $school->biometric_punch_mode;
+        if (!$mode) {
+            $mode = $this->hasWindows($school) ? 'window' : 'auto';
+        }
+
+        if ($mode === 'device') {
+            return $this->punchTypeFromDeviceStatus($log);
+        }
+
+        if ($mode === 'window' && $this->hasWindows($school)) {
             return $this->determinePunchTypeByWindow($log, $school);
         }
 
-        // Scenario B: Fallback — generic auto mode
-        // Let the DB transaction determine if it's an In or Out punch dynamically
+        // Smart fallback — AttendancePunchService decides first-in / last-out.
         return 'auto';
+    }
+
+    /** All four biometric punch windows configured? */
+    private function hasWindows(School $school): bool
+    {
+        return (bool) ($school->biometric_punch_in_start
+            && $school->biometric_punch_in_end
+            && $school->biometric_punch_out_start
+            && $school->biometric_punch_out_end);
+    }
+
+    /**
+     * Map the device-reported punch state to IN/OUT.
+     * ZK ATTLOG status (also our normalized JSON status):
+     *   0 Check-In · 1 Check-Out · 2 Break-Out · 3 Break-In · 4 OT-In · 5 OT-Out
+     */
+    private function punchTypeFromDeviceStatus(BiometricLog $log): string
+    {
+        return in_array((int) $log->status, [1, 2, 5], true) ? 'punch_out' : 'punch_in';
+    }
+
+    /**
+     * Per-device attendance direction (in|out|auto), cached for the batch.
+     */
+    private function deviceDirection(?int $deviceId): string
+    {
+        if (!$deviceId) {
+            return 'auto';
+        }
+        if (!array_key_exists($deviceId, $this->directionCache)) {
+            $this->directionCache[$deviceId] = \App\Models\School\BiometricDevice::where('id', $deviceId)
+                ->value('direction') ?? 'auto';
+        }
+        return $this->directionCache[$deviceId];
     }
 
     /**

@@ -3,21 +3,29 @@
 namespace App\Http\Controllers\School\Exam;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\GenerateBulkAdmitCardJob;
 use App\Models\AcademicSession;
 use App\Models\Exam;
 use App\Models\ExamStudentHold;
 use App\Models\SchoolClass;
 use App\Models\Section;
 use App\Models\Student;
+use App\Services\AdmitCardFallbackService;
+use App\Services\AdmitCardRenderer;
 use App\Services\ExamGateService;
 use App\Support\AcademicContext;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Storage;
 
 class AdmitCardController extends Controller
 {
-    public function __construct(private ExamGateService $gate)
-    {
+    public function __construct(
+        private ExamGateService $gate,
+        private AdmitCardRenderer $renderer,
+        private AdmitCardFallbackService $templates,
+    ) {
     }
 
     /**
@@ -33,11 +41,11 @@ class AdmitCardController extends Controller
 
     public function index(Request $request)
     {
-        $exams = Exam::with('academicSession', 'admitCardSetting')
+        $exams = Exam::with('academicSession', 'admitCardSetting', 'classes')
             ->forSession(\App\Support\AcademicContext::effectiveId())
             ->latest()
             ->get();
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         $sections = collect();
         $students = collect();
         $holds = collect();
@@ -48,6 +56,13 @@ class AdmitCardController extends Controller
         $selectedClassId = $request->input('class_id');
         $selectedSectionId = $request->input('section_id');
 
+        // Narrow the class picker to the exam's declared scope; an exam with no
+        // scope rows still offers every class (pre-scope behaviour).
+        if ($selectedExamId && ($scopedExam = $exams->firstWhere('id', (int) $selectedExamId))
+            && !$scopedExam->appliesToAllClasses()) {
+            $classes = $classes->whereIn('id', $scopedExam->classes->pluck('id'))->values();
+        }
+
         if ($selectedClassId) {
             $sections = Section::where('school_class_id', $selectedClassId)->get();
         }
@@ -56,11 +71,18 @@ class AdmitCardController extends Controller
             $selectedExam = $exams->firstWhere('id', (int) $selectedExamId);
             $currentSession = $this->workingSession();
             if ($currentSession && $selectedExam) {
-                $students = Student::with('studentFees')->whereHas('sessions', function ($query) use ($selectedClassId, $selectedSectionId, $currentSession) {
-                    $query->where('school_class_id', $selectedClassId)
-                        ->where('section_id', $selectedSectionId)
-                        ->where('academic_session_id', $currentSession->id);
-                })->orderByRaw('CAST(roll_no AS UNSIGNED) ASC')->get();
+                // An admit card is permission to sit an exam, so a child whose exit
+                // is recorded must not be issued one. Register-based rather than
+                // onRoster() so a past session's cards stay reprintable.
+                $enr = Student::ENROLLMENT_ALIAS;
+
+                $students = Student::onRegister($currentSession->id)
+                    ->withoutExited()
+                    ->with('studentFees')
+                    ->where("{$enr}.school_class_id", $selectedClassId)
+                    ->where("{$enr}.section_id", $selectedSectionId)
+                    ->orderByRaw('CAST(students.roll_no AS UNSIGNED) ASC')
+                    ->get();
 
                 // Active admit-card holds for this exam, keyed by student.
                 $holds = ExamStudentHold::where('exam_id', $selectedExam->id)
@@ -74,9 +96,13 @@ class AdmitCardController extends Controller
             }
         }
 
+        // Gates the background bulk-PDF option: without a browser engine the job
+        // would queue, run and produce nothing.
+        $hasPdfEngine = app(\App\Services\Pdf\PdfRenderer::class)->available();
+
         return view('school.exams.admit_cards.index', compact(
             'exams', 'classes', 'sections', 'students', 'holds', 'selectedExam', 'canOverride',
-            'selectedExamId', 'selectedClassId', 'selectedSectionId'
+            'selectedExamId', 'selectedClassId', 'selectedSectionId', 'hasPdfEngine'
         ));
     }
 
@@ -87,6 +113,7 @@ class AdmitCardController extends Controller
             'class_id' => 'required|exists:school_classes,id',
             'section_id' => 'required|exists:sections,id',
             'student_id' => 'nullable|exists:students,id',
+            'per_page'   => 'nullable|integer|in:1,2,4',
         ]);
 
         $exam = Exam::with('admitCardSetting')->findOrFail($request->exam_id);
@@ -97,17 +124,19 @@ class AdmitCardController extends Controller
             return back()->with('error', 'No active academic session found.');
         }
 
-        $query = Student::with(['school', 'studentFees', 'sessions' => function($q) use ($currentSession) {
-            $q->where('academic_session_id', $currentSession->id)->with(['schoolClass', 'section']);
-        }])
-        ->whereHas('sessions', function ($query) use ($request, $currentSession) {
-            $query->where('school_class_id', $request->class_id)
-                ->where('section_id', $request->section_id)
-                ->where('academic_session_id', $currentSession->id);
-        })->orderByRaw('CAST(roll_no AS UNSIGNED) ASC');
+        $enr = Student::ENROLLMENT_ALIAS;
+
+        $query = Student::onRegister($currentSession->id)
+            ->withoutExited()
+            ->with(['school', 'studentFees', 'sessions' => function($q) use ($currentSession) {
+                $q->where('academic_session_id', $currentSession->id)->with(['schoolClass', 'section']);
+            }])
+            ->where("{$enr}.school_class_id", $request->class_id)
+            ->where("{$enr}.section_id", $request->section_id)
+            ->orderByRaw('CAST(students.roll_no AS UNSIGNED) ASC');
 
         if ($request->filled('student_id')) {
-            $query->where('id', $request->student_id);
+            $query->where('students.id', $request->student_id);
         }
 
         $students = $query->get();
@@ -146,7 +175,117 @@ class AdmitCardController extends Controller
 
         $setting = $exam->admitCardSetting;
 
-        return view('school.exams.admit_cards.print', compact('exam', 'students', 'schedule', 'setting'));
+        // The design is the school's, not ours: resolve the template (exam choice →
+        // school default → auto-provisioned classic) and render each card through it.
+        $template = $this->templates->resolveTemplate(Auth::user()->school, $setting);
+
+        $sessionId = $currentSession->id;
+
+        $cards = $students->map(function (Student $student) use ($exam, $setting, $schedule, $template, $sessionId) {
+            $enrolment = $student->sessions->first();
+
+            // Trim the class schedule to the subjects THIS student actually sits:
+            // compulsory papers always, electives only if chosen. A student with no
+            // elective choice recorded keeps the full schedule (unchanged behaviour).
+            $studentSchedule = $this->renderer->scheduleForStudent($student, $schedule, $sessionId);
+
+            return $this->renderer->render(
+                $template->content,
+                $student,
+                $exam,
+                $setting,
+                $studentSchedule,
+                [
+                    'class_name'   => optional(optional($enrolment)->schoolClass)->name,
+                    'section_name' => optional(optional($enrolment)->section)->name,
+                ]
+            );
+        })->all();
+
+        return view('school.exams.admit_cards.rendered', [
+            'cards'   => $cards,
+            'title'   => 'Admit Card - ' . $exam->name,
+            'perPage' => (int) $request->input('per_page', 1),
+        ]);
+    }
+
+    /**
+     * Queue a whole class's admit cards as one PDF.
+     *
+     * The interactive print is fine for a section; a large class through headless
+     * Chrome belongs off the request, where it cannot hit a gateway timeout.
+     */
+    public function bulkDownloadQueued(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'exam_id'    => 'required|exists:exams,id',
+            'class_id'   => 'required|exists:school_classes,id',
+            'section_id' => 'required|exists:sections,id',
+            'per_page'   => 'nullable|integer|in:1,2,4',
+        ]);
+
+        $session = $this->workingSession();
+
+        if (!$session) {
+            return back()->with('error', 'No active academic session found.');
+        }
+
+        // The session the user is actually looking at, handed over explicitly —
+        // the job runs outside the request, where the pin is invisible.
+        GenerateBulkAdmitCardJob::dispatch(
+            (int) $validated['exam_id'],
+            (int) $validated['class_id'],
+            (int) $validated['section_id'],
+            (int) Auth::id(),
+            (int) $session->id,
+            (int) ($validated['per_page'] ?? 1),
+            Auth::user()->can('exam.admit_card.override'),
+        );
+
+        return back()->with(
+            'success',
+            '✅ Admit card generation has started in the background. You will get a notification with the download link when it is ready.',
+        );
+    }
+
+    /**
+     * Serve a stored bulk admit card PDF, from the link in the notification.
+     *
+     * Security: the decoded path must sit inside admit-cards/bulk/ and contain no
+     * traversal, or this becomes an arbitrary-file-read endpoint.
+     */
+    public function downloadBulkFile(Request $request)
+    {
+        $encoded = $request->query('path');
+        if (!$encoded) {
+            abort(400, 'Missing file path.');
+        }
+
+        $relativePath = base64_decode($encoded, strict: true);
+        if ($relativePath === false) {
+            abort(400, 'Invalid file path encoding.');
+        }
+
+        if (!str_starts_with($relativePath, 'admit-cards/bulk/') || str_contains($relativePath, '..')) {
+            abort(403, 'Access denied.');
+        }
+
+        $absolutePath = Storage::disk('local')->path($relativePath);
+
+        // An expired link must explain itself. abort(404, '…') looks like it does
+        // that, but the app renders a themed 404 page and throws the message away
+        // — the admin gets a bare "Page Not Found" with no idea why.
+        if (!file_exists($absolutePath)) {
+            return redirect()->route('school.admit-cards.index')->with(
+                'error',
+                'That admit card PDF is no longer available — generated files are removed after 24 hours. '
+                . 'Pick the exam and ' . term('class', lower: true) . ' again and regenerate it.'
+            );
+        }
+
+        return response()->download($absolutePath, basename($absolutePath), [
+            'Content-Type' => 'application/pdf',
+        ]);
     }
 
     /**

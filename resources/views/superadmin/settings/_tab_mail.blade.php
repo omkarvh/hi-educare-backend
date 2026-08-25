@@ -11,7 +11,7 @@
                            {{ ($settings['mail_override_enabled'] ?? '0') == '1' ? 'checked' : '' }}>
                     <label class="custom-control-label" for="mail_override_enabled">Active</label>
                 </div>
-                <small class="text-muted">ON: platform email uses the settings below. OFF: the server's .env mail settings are used.</small>
+                <small class="text-muted">ON: these settings are used for all platform email and are also written to the server's <code>.env</code> on save (so queued mail — password resets, OTP, registration — uses them too). OFF: the server's existing <code>.env</code> mail settings are left untouched and used as-is.</small>
             </div>
         </div>
         <div class="col-md-7">

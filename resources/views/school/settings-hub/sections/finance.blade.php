@@ -106,9 +106,14 @@
 
         {{-- ── Admission numbering ── --}}
         <div class="section-header"><i class="fas fa-id-card"></i> Admission Numbering</div>
+        @include('school.settings._admission-prefix-notice')
         <div class="sch-hub-preview-wrap"><strong>Live Preview:</strong> <span id="admission-preview" class="sch-hub-preview ml-2">---</span></div>
         <div class="row">
-            <div class="col-md-6 form-group"><label>Prefix</label><input type="text" id="admission_prefix" name="admission_prefix" class="form-control" value="{{ old('admission_prefix', $ac['prefix'] ?? '') }}" placeholder="e.g. ADM/"></div>
+            <div class="col-md-6 form-group">
+                <label>Prefix</label>
+                <input type="text" id="admission_prefix" name="admission_prefix" class="form-control" value="{{ old('admission_prefix', $ac['prefix'] ?? '') }}" placeholder="e.g. {{ $school->school_code ?? 'ADM' }}">
+                <small class="text-muted">Unique to your school — the admission number also generates the student's login.</small>
+            </div>
             <div class="col-md-3 form-group"><label>Separator</label>
                 <select id="admission_separator" name="admission_separator" class="form-control">
                     <option value="/" {{ ($ac['separator'] ?? '/') === '/' ? 'selected' : '' }}>/ (Slash)</option>

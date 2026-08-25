@@ -8,24 +8,27 @@ use App\Models\SchoolClass;
 use App\Models\Student;
 use App\Models\GeneratedDocument;
 use App\Services\FabricCardData;
+use App\Traits\BuildsStudentCardPlaceholders;
 use App\Traits\GeneratesCardDocuments;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\Response;
 
 class GenerateDocumentController extends Controller
 {
     use GeneratesCardDocuments;
+    use BuildsStudentCardPlaceholders;
 
     /**
      * Display the document generation form.
      */
     public function index(): \Illuminate\View\View
     {
-        $classes = SchoolClass::with('sections')->get();
+        $classes = SchoolClass::with('sections')->orderedByLevel()->get();
 
-        // Exclude fees, marksheets, reports, and staff ID cards to keep the dropdown clean
-        $templates = Certificate::whereNotIn('type', ['staff_id_card', 'fee_receipt', 'marksheet'])
+        // Certificates only: ID cards now have their own module (ID Cards →
+        // Student ID Cards), so printing them from here would just be a second,
+        // worse door to the same engine.
+        $templates = Certificate::studentCertificates()
             ->where('name', 'not like', '%fee%')
             ->where('name', 'not like', '%marksheet%')
             ->where('name', 'not like', '%staff%')
@@ -148,7 +151,7 @@ class GenerateDocumentController extends Controller
                     'school_id' => auth()->user()->school_id,
                     'student_id' => $student->id,
                     'certificate_id' => $template->id,
-                    'document_type' => $template->type ?? 'Certificate', // Assuming template has a type, fallback to Certificate
+                    'document_type' => $this->documentTypeFor($template),
                     'html_content' => $finalHtml,
                     'generated_by' => auth()->id(),
                     'status' => 'active',
@@ -231,7 +234,7 @@ class GenerateDocumentController extends Controller
                 'school_id' => auth()->user()->school_id,
                 'student_id' => $student->id,
                 'certificate_id' => $template->id,
-                'document_type' => $template->type ?? 'Certificate',
+                'document_type' => $this->documentTypeFor($template),
                 'html_content' => $finalHtml,
                 'generated_by' => auth()->id(),
                 'status' => 'active',
@@ -246,20 +249,23 @@ class GenerateDocumentController extends Controller
     }
 
     /**
-     * Standard placeholder data for a student, including the embedded photo.
+     * What to record in the archive's `document_type` column.
+     *
+     * This used to store `$template->type`, which is `student`|`staff` — WHO the
+     * template is for, not what it is. Every archived certificate therefore read
+     * "student" in the ledger, and a TC was indistinguishable from a bonafide.
+     *
+     * Exit documents get a stable, machine-checkable label so the TC & Exit
+     * module can recognise them without re-joining the template on every query;
+     * everything else records the template's own name, which is what an office
+     * looking down the ledger actually wants to read.
      */
-    private function studentPlaceholders(Student $student): array
+    private function documentTypeFor(Certificate $template): string
     {
-        $placeholders = $student->getPlaceholderData();
-
-        if ($student->photo && Storage::disk('public')->exists($student->photo)) {
-            $imageData = Storage::disk('public')->get($student->photo);
-            $imageMime = Storage::disk('public')->mimeType($student->photo);
-            $placeholders['[student_photo_url]'] = 'data:' . $imageMime . ';base64,' . base64_encode($imageData);
-        } else {
-            $placeholders['[student_photo_url]'] = '';
+        if ($template->is_exit_document) {
+            return GeneratedDocument::TYPE_TRANSFER_CERTIFICATE;
         }
 
-        return $placeholders;
+        return $template->name ?: 'Certificate';
     }
 }

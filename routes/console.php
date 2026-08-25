@@ -136,6 +136,14 @@ Schedule::command('attendance:process-biometric')
     ->runInBackground()
     ->description('Process raw biometric logs into structured attendance');
 
+// 2a. Rescue device commands stuck in 'processing' (device fetched but never
+//     ACK'd) so enrollment never hangs on "Queued" forever.
+Schedule::command('biometric:requeue-stale-commands')
+    ->everyFiveMinutes()
+    ->withoutOverlapping()
+    ->runInBackground()
+    ->description('Requeue stale biometric device commands');
+
 // 2b. Send live class reminders starting in 30 minutes
 Schedule::job(\App\Jobs\SendLiveClassReminder::class)
     ->everyFiveMinutes()
@@ -170,6 +178,52 @@ Schedule::command('subscription:process-expirations')
     ->dailyAt('00:00')
     ->description('Subscription Reminders & Lockout Management');
 
+// 4b. Keep the log files writable by BOTH php-fpm and cron/root.
+// The `daily` driver creates a new laravel-Y-m-d.log at midnight and whoever
+// writes first owns it; when that is root's cron, php-fpm can no longer append
+// and every page 500s with "could not be opened in append mode". Hourly (not
+// daily) on purpose: it must run whichever side of midnight the rollover
+// happens on, and it must also heal a file that has already gone bad mid-day.
+// Cheap — it touches at most three files. See docs/LOG_PERMISSIONS_FIX.md.
+Schedule::command('logs:repair')
+    ->hourly()
+    ->withoutOverlapping()
+    ->description('Keep storage/logs files writable by both the web user and cron');
+
+// 4b2. Chase bus runs that nobody started.
+// Every minute, because the ladder is expressed in minutes from the scheduled
+// start (T-30 reminder … T+15 marked missed) and a coarser tick would miss
+// rungs entirely. Cheap: it only looks at schedules due today whose trip has
+// not been started, and each rung is written behind a unique index so it can
+// fire at most once per schedule per day.
+Schedule::command('transport:trip-adherence-scan')
+    ->everyMinute()
+    ->withoutOverlapping()
+    ->runInBackground()
+    ->description('Alert/escalate when a scheduled bus run has not started');
+
+// 4c. Close bus trips a driver forgot to stop.
+// Hourly, not daily: a trip left open makes the bus look on-route to parents
+// and poisons every distance/punctuality figure derived from it, so the window
+// where that is visible should be short. The command itself is cheap — it only
+// looks at trips still in_progress past the cutoff.
+Schedule::command('transport:close-abandoned-trips')
+    ->hourly()
+    ->withoutOverlapping()
+    ->description('Close vehicle trips left running by the driver');
+
+// 4d. Chase expiring vehicle paperwork (insurance, fitness, permit, PUC).
+// Once a day is right: these are dated in weeks, not minutes, and the command
+// sends ONE digest per school rather than one push per document. The noise
+// control lives in the command (`last_reminded_on` + a weekly repeat), not
+// here — an already-expired document is escalated daily because a bus on the
+// road without valid insurance is a legal problem, not a reminder.
+Schedule::command('transport:document-reminders')
+    ->dailyAt('07:15')
+    ->withoutOverlapping()
+    ->runInBackground()
+    ->description('Warn about vehicle documents expiring or expired');
+
 // 5. Clean up stale FCM device tokens
 Schedule::command('fcm:clean-stale-tokens')
     ->dailyAt('00:30')
@@ -197,6 +251,20 @@ Schedule::command('school:send-daily-summary')
 Schedule::command('backup:clean')
     ->dailyAt('03:00')
     ->description('Clean up old database backups (30 days retention)');
+
+// 7b. NSFW / Content Safety — discover new images then classify them. Both
+//     commands self-skip when the module is disabled, so this is a cheap no-op
+//     until a superadmin turns it on. Sweep first (enqueue), then scan (classify
+//     with the auto-detected server engine); flagged images are auto-quarantined.
+Schedule::command('nsfw:sweep')
+    ->everyThirtyMinutes()
+    ->withoutOverlapping()
+    ->description('Discover new images and enqueue them for NSFW scanning');
+
+Schedule::command('nsfw:scan')
+    ->everyThirtyMinutes()
+    ->withoutOverlapping()
+    ->description('Classify pending images for NSFW content (server engine)');
 
 // 8a. Scheduled FULL-SYSTEM database backup (Backup Center)
 //     Config lives in the settings table (sysbackup_*), managed from
@@ -236,6 +304,11 @@ Schedule::command('leads:send-followup-reminders')
     ->dailyAt('07:00')
     ->description('Remind counsellors about admission follow-up tasks due today or overdue');
 
+// 8e. Recompute statutory compliance-document statuses; surface expiring/expired (daily)
+Schedule::command('compliance:scan-documents')
+    ->dailyAt('06:30')
+    ->description('Recompute compliance document statuses and surface expiring/expired documents');
+
 // 9. Prune old biometric snapshots and monitoring logs (7-day retention)
 Schedule::call(function () {
     $cutoff = now()->subDays(7);
@@ -265,10 +338,23 @@ Schedule::call(function () {
     \Illuminate\Support\Facades\Log::info('Snapshot Prune: Cleaned monitoring data older than 7 days.');
 })->dailyAt('03:30')->name('snapshot:prune')->description('Prune old biometric snapshots and monitoring logs (7-day retention)');
 
+// 9a. Prune old processed biometric raw logs + finished device commands so the
+//     raw device feed doesn't grow without bound (attendance itself is untouched).
+Schedule::command('biometric:prune-logs')
+    ->dailyAt('03:45')
+    ->description('Prune old processed biometric logs and finished commands');
+
 // 10. Prune audit trail logs
 Schedule::command('audit:prune')
     ->dailyAt('04:00')
     ->description('Prune old audit trail logs');
+
+// 10b. Delete expired bulk marksheet / admit card PDFs. Their notification tells
+//      the admin the link lasts 24 hours; without this, nothing ever removed them
+//      and a single exam season left hundreds of ~5 MB files on disk.
+Schedule::command('documents:prune-bulk --hours=24')
+    ->dailyAt('04:20')
+    ->description('Delete expired bulk marksheet and admit card PDFs');
 
 // 10a. Watchdog: fail bulk-import tasks (students/photos/documents/staff) left
 //      frozen on "processing" by a hard-killed worker (OOM / restart / kill -9).
@@ -280,12 +366,30 @@ Schedule::command('imports:reap-stuck --minutes=30')
     ->runInBackground()
     ->description('Fail bulk-import tasks stuck on processing after a worker died');
 
+// 10b. Watchdog: close CCTV live-view sessions whose viewer vanished (killed
+//      browser, dead battery, lost connection) and revoke their stream tokens.
+//      Without it the access log shows people still watching a classroom days
+//      later — a log that lies is worse than no log.
+Schedule::command('cctv:reap-sessions')
+    ->everyFiveMinutes()
+    ->withoutOverlapping()
+    ->runInBackground()
+    ->description('Close abandoned CCTV view sessions and revoke their stream tokens');
+
 // 10b. Auto-generate face vectors from profile photos (requires Node.js)
 Schedule::command('face:generate-vectors --limit=100')
     ->dailyAt('04:30')
     ->withoutOverlapping()
     ->runInBackground()
     ->description('Generate face vectors from profile photos for face login');
+
+// 10c. Open the next cycle of due recurring surveys (feedback forms) and re-invite.
+//      Idempotent — a missed day self-heals on the next run.
+Schedule::command('surveys:open-due-cycles')
+    ->dailyAt('06:15')
+    ->withoutOverlapping()
+    ->runInBackground()
+    ->description('Open the next cycle of due recurring surveys and re-invite recipients');
 
 // 11. Student Birthday Notifications
 Schedule::command('student:send-birthday-notifications')
@@ -296,6 +400,15 @@ Schedule::command('student:send-birthday-notifications')
 Schedule::command('staff:send-birthday-notifications')
     ->dailyAt('09:00')
     ->description('Send birthday notifications to staff members');
+
+// 11c. Festival greeting cards (Engagement). Runs hourly; each school fires
+//      only when "now" in its OWN timezone matches its configured send_time,
+//      and only for festivals it opted into. Idempotent per festival per day.
+Schedule::command('engagement:send-festival-greetings')
+    ->hourly()
+    ->withoutOverlapping()
+    ->runInBackground()
+    ->description('Send festival greeting cards on each festival day (per-school timezone)');
 
 // 12. Platform Telegram Daily Summary (Superadmin)
 Schedule::command('platform:daily-summary')

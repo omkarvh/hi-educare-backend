@@ -38,6 +38,21 @@
         <button type="button" class="tpl-pill idx-filter-btn" data-type="staff_id_card">
             <i class="fas fa-id-badge mr-1"></i>Staff <span class="tpl-pill-count">{{ $templates->where('type', 'staff_id_card')->count() }}</span>
         </button>
+        {{-- Document-type pills. Without these, a marksheet or admit card design was
+             only findable by scrolling "All", which is why schools believed those
+             layouts were fixed. --}}
+        @foreach([
+            'admit_card'  => ['Admit Card', 'fa-id-card-alt'],
+            'marksheet'   => ['Report Card', 'fa-file-alt'],
+            'fee_receipt' => ['Fee Receipt', 'fa-receipt'],
+        ] as $docType => [$label, $icon])
+            @php $count = $templates->where('type', $docType)->count(); @endphp
+            @if($count)
+                <button type="button" class="tpl-pill idx-filter-btn" data-type="{{ $docType }}">
+                    <i class="fas {{ $icon }} mr-1"></i>{{ $label }} <span class="tpl-pill-count">{{ $count }}</span>
+                </button>
+            @endif
+        @endforeach
     </div>
 </div>
 

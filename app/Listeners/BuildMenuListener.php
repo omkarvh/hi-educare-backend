@@ -310,8 +310,9 @@ class BuildMenuListener
                 'text'    => 'AI Management',
                 'icon'    => 'fas fa-fw fa-robot',
                 'submenu' => [
-                    ['text' => 'AI Settings',  'route' => 'superadmin.knowledge-base.ai-settings.index', 'icon' => 'fas fa-fw fa-cog'],
-                    ['text' => 'AI Analytics', 'route' => 'superadmin.ai-analytics.index',               'icon' => 'fas fa-fw fa-chart-line'],
+                    ['text' => 'AI Settings',    'route' => 'superadmin.knowledge-base.ai-settings.index', 'icon' => 'fas fa-fw fa-cog'],
+                    ['text' => 'AI Analytics',   'route' => 'superadmin.ai-analytics.index',               'icon' => 'fas fa-fw fa-chart-line'],
+                    ['text' => 'Content Safety', 'route' => 'superadmin.nsfw.index',                       'icon' => 'fas fa-fw fa-shield-alt'],
                 ],
             ]);
 
@@ -667,19 +668,19 @@ class BuildMenuListener
 
         // Support desk — a direct channel to the platform team. School-admin only;
         // the life-ring icon carries a red badge when the platform has replied.
-        if ($user->user_type === 'school_admin') {
-            $supportUnread = (int) \App\Models\SupportTicket::sum('school_unread');
-            $event->menu->add([
-                'text'         => 'Support',
-                'url'          => route('school.support.index'),
-                'topnav_right' => true,
-                'icon'         => 'fas fa-life-ring',
-                'label'        => $supportUnread > 0 ? $supportUnread : null,
-                'label_color'  => 'danger',
-                'title'        => 'Contact platform support',
-                'active'       => ['school/support*'],
-            ]);
-        }
+     //   if ($user->user_type === 'school_admin') {
+       //     $supportUnread = (int) \App\Models\SupportTicket::sum('school_unread');
+       //     $event->menu->add([
+        //        'text'         => 'Support',
+        //        'url'          => route('school.support.index'),
+        //        'topnav_right' => true,
+        //        'icon'         => 'fas fa-life-ring',
+        //        'label'        => $supportUnread > 0 ? $supportUnread : null,
+       //         'label_color'  => 'danger',
+       //         'title'        => 'Contact platform support',
+       //         'active'       => ['school/support*'],
+      //      ]);
+     //   }
 
         // --- STATIC SIDEBAR ITEMS ---
         $event->menu->add([
@@ -689,6 +690,21 @@ class BuildMenuListener
         
         $event->menu->add('MAIN NAVIGATION');
         $event->menu->add(['text' => 'Dashboard', 'route'  => 'school.dashboard', 'icon' => 'fas fa-fw fa-tachometer-alt']);
+
+        // ERP Navigator — the map of every module/screen the selected role can
+        // reach. Added statically, next to Dashboard, rather than as a
+        // master_menu_items row, so it needs no per-role structure rows and
+        // reaches roles that have no curated layout at all.
+        //
+        // The `can` keeps the entry off the sidebar for anyone without the
+        // permission, matching the route's own gate — school_admin only until a
+        // school grants it in Roles & Permissions.
+        $event->menu->add([
+            'text'  => 'ERP Navigator',
+            'route' => 'school.explore',
+            'icon'  => 'fas fa-fw fa-compass',
+            'can'   => 'system.navigator.view',
+        ]);
 
         // Platform Support — sidebar entry mirroring the topbar life-ring, so the
         // channel to the superadmin is reachable even when the topbar is dense.
@@ -701,7 +717,10 @@ class BuildMenuListener
             ]);
         }
 
-        if ($user->hasAnyRole(['teacher', 'accountant', 'librarian', 'receptionist'])) {
+        // Staff self-service profile. Keyed on HAVING a staff record rather than
+        // on a hardcoded role list — a custom role created from School > Roles
+        // is still a staff member and was previously left without this link.
+        if ($user->staff || $user->hasAnyRole(['teacher', 'accountant', 'librarian', 'receptionist'])) {
             $event->menu->add(['text' => 'My Profile', 'route'  => 'school.my-profile', 'icon' => 'fas fa-fw fa-user-circle']);
         }
 

@@ -39,6 +39,28 @@
         </div>
         @endif
 
+        {{-- Off-site Copies (disaster recovery) — pull a backup back from R2 / B2 --}}
+        <div class="card card-info card-outline">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h3 class="card-title mb-0"><i class="fas fa-cloud-download-alt"></i> Off-site Copies (Cloudflare R2 / Backblaze B2)</h3>
+                <button type="button" id="loadOffsiteBtn" class="btn btn-sm btn-info">
+                    <i class="fas fa-sync"></i> Load off-site backups
+                </button>
+            </div>
+            <div class="card-body">
+                <p class="text-muted mb-2">
+                    Pull a backup that was sent off-site back onto this server. Downloading <strong>adds</strong> it to the Available Backups list below — it never deletes or overwrites existing backups. After it downloads, use <strong>Dry Run</strong> then <strong>Restore</strong> as usual.
+                </p>
+                <div class="callout callout-info py-2 mb-3">
+                    <small>
+                        <strong>Total-disaster / manual recovery:</strong> if this server is gone, download the <code>.zip</code> straight from your Cloudflare/Backblaze dashboard and drop it into
+                        <code>storage/app/backups/school-backups/school_{{ $school->id }}/</code> on the new server — it appears here and restores normally. Telegram copies (database-only) are downloaded from the chat the same way.
+                    </small>
+                </div>
+                <div id="offsiteResult"><span class="text-muted"><i class="fas fa-info-circle"></i> Click “Load off-site backups” to see what’s stored in this school’s R2 / Backblaze.</span></div>
+            </div>
+        </div>
+
         <div class="card card-primary card-outline">
             <div class="card-header">
                 <h3 class="card-title">Available Backups</h3>
@@ -98,4 +120,83 @@
         </div>
     </div>
 </div>
+@stop
+
+@section('js')
+<script>
+(function () {
+    var LIST_URL = "{{ route('superadmin.schools.offsite-backups', $school->id) }}";
+    var PULL_URL = "{{ route('superadmin.schools.pull-offsite', $school->id) }}";
+    var CSRF     = "{{ csrf_token() }}";
+    var btn = document.getElementById('loadOffsiteBtn');
+    var box = document.getElementById('offsiteResult');
+    if (!btn) return;
+
+    function esc(s) { var d = document.createElement('div'); d.textContent = (s == null ? '' : s); return d.innerHTML; }
+
+    function load() {
+        btn.disabled = true;
+        box.innerHTML = '<div class="text-muted"><i class="fas fa-spinner fa-spin"></i> Contacting your off-site storage…</div>';
+        fetch(LIST_URL, { headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' } })
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                btn.disabled = false;
+                if (!d.ok) { box.innerHTML = '<div class="text-danger">Could not load off-site backups.</div>'; return; }
+
+                var html = '';
+                if (d.errors && d.errors.length) {
+                    html += '<div class="alert alert-warning py-2"><ul class="mb-0">';
+                    d.errors.forEach(function (e) { html += '<li>' + esc(e) + '</li>'; });
+                    html += '</ul></div>';
+                }
+                if (!d.items.length) {
+                    html += '<div class="text-muted">No off-site backups found. Configure R2 / Backblaze in the school panel → Backup Management → Off-site Copies, or none have been uploaded yet.</div>';
+                    box.innerHTML = html; return;
+                }
+                html += '<table class="table table-sm table-hover"><thead><tr><th>File</th><th>Where</th><th>Size</th><th>Modified</th><th class="text-right">Action</th></tr></thead><tbody>';
+                d.items.forEach(function (it) {
+                    html += '<tr>'
+                        + '<td><strong>' + esc(it.name) + '</strong></td>'
+                        + '<td>' + esc(it.destination_label) + ' <span class="badge badge-secondary">' + esc(it.driver) + '</span></td>'
+                        + '<td>' + esc(it.size) + ' MB</td>'
+                        + '<td>' + esc(it.modified) + '</td>'
+                        + '<td class="text-right">'
+                        + (it.already_local
+                            ? '<span class="badge badge-success p-2">Already on server</span>'
+                            : '<button class="btn btn-sm btn-primary pull-btn" data-id="' + it.destination_id + '" data-path="' + esc(it.path) + '"><i class="fas fa-download"></i> Download to server</button>')
+                        + '</td></tr>';
+                });
+                html += '</tbody></table>';
+                box.innerHTML = html;
+                bindPull();
+            })
+            .catch(function () { btn.disabled = false; box.innerHTML = '<div class="text-danger">Network error loading off-site backups.</div>'; });
+    }
+
+    function bindPull() {
+        box.querySelectorAll('.pull-btn').forEach(function (b) {
+            b.addEventListener('click', function () {
+                b.disabled = true;
+                b.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Downloading…';
+                var fd = new FormData();
+                fd.append('destination_id', b.getAttribute('data-id'));
+                fd.append('path', b.getAttribute('data-path'));
+                fetch(PULL_URL, {
+                    method: 'POST',
+                    headers: { 'X-CSRF-TOKEN': CSRF, 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+                    body: fd
+                })
+                .then(function (r) { return r.json(); })
+                .then(function (d) {
+                    if (d.ok) { alert(d.message); window.location.reload(); }
+                    else { alert(d.message || 'Download failed.'); b.disabled = false; b.innerHTML = '<i class="fas fa-download"></i> Download to server'; }
+                })
+                .catch(function () { alert('Network error.'); b.disabled = false; b.innerHTML = '<i class="fas fa-download"></i> Download to server'; });
+            });
+        });
+    }
+
+    btn.addEventListener('click', load);
+})();
+</script>
 @stop

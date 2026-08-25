@@ -21,7 +21,7 @@ class AssignClassTeacherController extends Controller
                 // We need to know which teachers are assigned to which subject in each section
                 // This is a complex relationship, so we load it efficiently.
             }
-        ])->get();
+        ])->orderedByLevel()->get();
 
         // Get all subjects and teachers for the dropdowns
         $subjects = Subject::all();

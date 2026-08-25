@@ -82,11 +82,13 @@ class DemoAuthController extends Controller
         if ($user->school?->fcm_enabled) {
             $fcmService = app(\App\Services\FcmService::class);
             if ($fcmService->isConfigured()) {
-                $firebaseConfig = json_decode(\App\Models\Setting::where('key', 'fcm_app_config')->value('value'), true);
+                $firebaseConfig = $fcmService->appConfigFor($user->school, \App\Services\FcmService::appForUser($user));
             }
         }
 
-        $branding = app(\App\Services\BrandingService::class)->resolveCached($user->school);
+        // Per-app brand, same app-for-user rule as the Firebase config above.
+        $branding = app(\App\Services\BrandingService::class)
+            ->resolveCached($user->school, \App\Services\FcmService::appForUser($user));
 
         return response()->json([
             'message'         => 'Demo login successful',

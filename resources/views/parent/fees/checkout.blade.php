@@ -37,64 +37,14 @@
                     </li>
                 </ul>
                 <div class="text-center">
-                    {{-- This button text is now dynamic and only shows for JS-based gateways --}}
-                    @if($gatewayName === 'Razorpay')
-                        <button id="pay-button" class="btn btn-lg btn-success">Pay Securely with {{ $gatewayName }}</button>
-                    @else
-                        {{-- Fallback for other potential JS gateways or information --}}
-                        <p class="text-muted">Please follow the payment instructions.</p>
-                    @endif
+                    <button id="pay-button" class="btn btn-lg btn-success">Pay Securely with {{ $gatewayName }}</button>
                 </div>
             </div>
         </div>
     </div>
 </div>
 
-{{-- ========================================================================= --}}
-{{-- DYNAMIC SCRIPT LOADING --}}
-{{-- ========================================================================= --}}
-
-@if($gatewayName === 'Razorpay')
-    {{-- Razorpay Checkout Script --}}
-    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
-    <script>
-    document.addEventListener("DOMContentLoaded", function(event) {
-        var options = {
-            "key": "{{ $keyId }}",
-            "amount": "{{ $amountInPaise }}",
-            "currency": "{{ $currencyCode }}",
-            "name": "{{ $student->school->name }}",
-            "description": "Fee Payment for {{ $studentFee->feeGroup->name ?? 'Fee' }}",
-            "order_id": "{{ $orderId }}",
-            "handler": function (response){
-                // On success, redirect to the generic success page.
-                window.location.href = "{{ route('parent.fees.success') }}";
-            },
-            "prefill": {
-                "name": "{{ $student->guardian_name }}",
-                "email": "{{ $student->guardian_email }}",
-                "contact": "{{ $student->guardian_phone }}"
-            },
-            "theme": {
-                "color": "#3399cc"
-            }
-        };
-        var rzp1 = new Razorpay(options);
-        
-        // Automatically open the checkout if the button exists
-        var payButton = document.getElementById('pay-button');
-        if (payButton) {
-            payButton.onclick = function(e){
-                rzp1.open();
-                e.preventDefault();
-            }
-            // Optional: Automatically trigger the checkout for a super-fast experience
-            // rzp1.open(); 
-        }
-    });
-    </script>
-@endif
-
-{{-- You can add @elseif($gatewayName === 'OtherJSGateway') here in the future --}}
+{{-- Gateway-specific checkout script, resolved by the controller. --}}
+@include($scriptPartial)
 
 @stop

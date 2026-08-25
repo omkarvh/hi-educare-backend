@@ -13,7 +13,7 @@ class ClassSubjectController extends Controller
     public function index()
     {
         // Get all classes, eager loading the subjects that are already assigned to them
-        $classes = SchoolClass::with('subjects')->get();
+        $classes = SchoolClass::with('subjects')->orderedByLevel()->get();
         $subjects = Subject::all();
 
         return view('school.academics.assign-subjects.index', compact('classes', 'subjects'));

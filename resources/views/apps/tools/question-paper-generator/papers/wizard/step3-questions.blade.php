@@ -15,20 +15,17 @@
 
 @section('content')
 
-{{-- Wizard Progress Bar --}}
-<div class="card mb-3">
-    <div class="card-body py-2">
-        <div class="d-flex justify-content-between align-items-center">
-            <span class="text-muted"><i class="fas fa-check-circle text-success mr-1"></i> Step 1: Setup</span>
-            <i class="fas fa-chevron-right text-muted"></i>
-            <span class="text-muted"><i class="fas fa-check-circle text-success mr-1"></i> Step 2: Sections</span>
-            <i class="fas fa-chevron-right text-muted"></i>
-            <span class="font-weight-bold text-primary"><i class="fas fa-arrow-circle-right mr-1"></i> Step 3: Assign Questions</span>
-            <i class="fas fa-chevron-right text-muted"></i>
-            <span class="text-muted"><i class="far fa-circle mr-1"></i> Step 4: Preview & Generate</span>
+@include('apps.tools.question-paper-generator.papers.wizard._steps', ['current' => 3])
+
+{{-- Flash --}}
+@foreach(['success' => 'success', 'warning' => 'warning', 'error' => 'danger'] as $key => $variant)
+    @if(session($key))
+        <div class="alert alert-{{ $variant }} alert-dismissible">
+            <button type="button" class="close" data-dismiss="alert">&times;</button>
+            {{ session($key) }}
         </div>
-    </div>
-</div>
+    @endif
+@endforeach
 
 {{-- Instructions --}}
 <div class="callout callout-info">
@@ -36,6 +33,36 @@
     <p class="mb-0">For each section below, tick the checkboxes next to the questions you want to include.
     The <strong>required count</strong> is shown in each section header. You can select more or fewer — the system is flexible.</p>
 </div>
+
+@unless($questions->isEmpty())
+{{-- Auto-pick: fill every section by its type + count, no ticking --}}
+<div class="card card-outline card-primary mb-3">
+    <div class="card-body py-2">
+        <form method="POST" action="{{ route('school.apps.qpg.papers.auto-assign', $paper) }}"
+              class="form-inline" onsubmit="return confirm('Auto-pick will replace the current question selections on this paper. Continue?');">
+            @csrf
+            <span class="mr-3"><i class="fas fa-magic text-primary mr-1"></i> <strong>Quick auto-pick</strong> — fill every section by its type &amp; count <span class="text-muted">(replaces current selections)</span></span>
+            <label class="mr-1 small mb-0">Difficulty</label>
+            <select name="difficulty" class="form-control form-control-sm mr-3">
+                <option value="">Any</option>
+                <option value="easy">Easy</option>
+                <option value="medium">Medium</option>
+                <option value="hard">Hard</option>
+            </select>
+            <label class="mr-1 small mb-0">Chapter</label>
+            <select name="chapter" class="form-control form-control-sm mr-3">
+                <option value="">Any</option>
+                @foreach($questions->pluck('chapter')->filter()->unique()->sort() as $ch)
+                    <option value="{{ $ch }}">{{ $ch }}</option>
+                @endforeach
+            </select>
+            <button type="submit" class="btn btn-sm btn-primary">
+                <i class="fas fa-bolt mr-1"></i> Auto-pick all sections
+            </button>
+        </form>
+    </div>
+</div>
+@endunless
 
 @if($questions->isEmpty())
     <div class="callout callout-warning">
@@ -79,6 +106,22 @@
                 <div class="card-body p-0">
                     <input type="hidden" name="assignments[{{ $si }}][section_id]" value="{{ $section->id }}">
 
+                    {{-- Rich per-section auto-fill: N easy / M medium / K hard, appended --}}
+                    <div class="qpg-af d-flex flex-wrap align-items-center p-2 bg-light border-bottom" style="gap:8px;"
+                         data-af-url="{{ route('school.apps.qpg.papers.section.auto-fill', [$paper, $section]) }}"
+                         data-clear-url="{{ route('school.apps.qpg.papers.section.clear', [$paper, $section]) }}">
+                        <span class="small text-primary font-weight-bold"><i class="fas fa-magic mr-1"></i> Auto-fill by difficulty:</span>
+                        <span class="small">Easy</span>   <input type="number" min="0" class="form-control form-control-sm af-easy"   style="width:60px" placeholder="0">
+                        <span class="small">Medium</span> <input type="number" min="0" class="form-control form-control-sm af-medium" style="width:60px" placeholder="0">
+                        <span class="small">Hard</span>   <input type="number" min="0" class="form-control form-control-sm af-hard"   style="width:60px" placeholder="0">
+                        <select class="form-control form-control-sm af-chapter" style="width:auto">
+                            <option value="">Any chapter</option>
+                            @foreach($questions->pluck('chapter')->filter()->unique()->sort() as $ch)<option value="{{ $ch }}">{{ $ch }}</option>@endforeach
+                        </select>
+                        <button type="button" class="btn btn-sm btn-primary af-go"><i class="fas fa-bolt mr-1"></i> Auto-fill</button>
+                        <button type="button" class="btn btn-sm btn-outline-danger af-clear"><i class="fas fa-eraser mr-1"></i> Clear</button>
+                    </div>
+
                     @if($filtered->isEmpty())
                         <div class="p-3 text-center text-muted">
                             <i class="fas fa-exclamation-circle fa-2x mb-2 d-block"></i>
@@ -115,7 +158,7 @@
                                                    {{ $isAssigned ? 'checked' : '' }}>
                                         </td>
                                         <td>
-                                            {{ Str::limit($q->question_text_en, 100) }}
+                                            {{ Str::limit(strip_tags($q->question_text_en), 100) }}
                                             @if($q->hasOptions())
                                                 <br>
                                                 <small class="text-muted">
@@ -194,6 +237,34 @@ $(function() {
     @foreach($paper->sections as $si => $section)
         updateCounter({{ $si }});
     @endforeach
+
+    // ── Rich per-section auto-fill (append) + clear ──────────────────────────
+    // Band inputs live inside the main assign-form but have no name, so they
+    // never submit with it; we read them and POST a dedicated request instead.
+    function submitForm(action, method, fields) {
+        var f = document.createElement('form');
+        f.method = 'POST'; f.action = action; f.style.display = 'none';
+        function add(n, v) { var i = document.createElement('input'); i.type = 'hidden'; i.name = n; i.value = v; f.appendChild(i); }
+        add('_token', '{{ csrf_token() }}');
+        if (method !== 'POST') add('_method', method);
+        Object.keys(fields).forEach(function (k) { add(k, fields[k]); });
+        document.body.appendChild(f); f.submit();
+    }
+
+    $('.af-go').on('click', function () {
+        var box  = $(this).closest('.qpg-af');
+        var easy = +(box.find('.af-easy').val()   || 0),
+            med  = +(box.find('.af-medium').val() || 0),
+            hard = +(box.find('.af-hard').val()   || 0),
+            ch   = box.find('.af-chapter').val()  || '';
+        if (easy + med + hard === 0) { alert('Enter how many Easy / Medium / Hard questions to pull.'); return; }
+        submitForm(box.data('af-url'), 'POST', { easy: easy, medium: med, hard: hard, chapter: ch });
+    });
+
+    $('.af-clear').on('click', function () {
+        if (!confirm('Clear all questions from this section? (They stay in the bank.)')) return;
+        submitForm($(this).closest('.qpg-af').data('clear-url'), 'DELETE', {});
+    });
 });
 </script>
 @stop

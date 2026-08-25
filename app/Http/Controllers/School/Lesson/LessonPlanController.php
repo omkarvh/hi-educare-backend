@@ -62,9 +62,9 @@ class LessonPlanController extends Controller
     {
         // Order by id = creation order = correct educational sequence (Nursery, KG, …).
         if ($staff) {
-            return SchoolClass::whereIn('id', $staff->getAllottedClassIds())->orderBy('id')->get();
+            return SchoolClass::whereIn('id', $staff->getAllottedClassIds())->orderedByLevel()->get();
         }
-        return SchoolClass::orderBy('id')->get();
+        return SchoolClass::orderedByLevel()->get();
     }
 
     /** Abort if a restricted teacher touches another teacher's plan. */

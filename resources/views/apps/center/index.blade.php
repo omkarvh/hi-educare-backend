@@ -6,7 +6,10 @@
 <div class="d-flex flex-wrap align-items-center justify-content-between">
     <div>
         <h3 class="mb-0">Apps Center</h3>
-        <small class="text-muted">Power tools for your school — generate, analyze &amp; automate</small>
+        <small class="text-muted">
+            {{ $liveCount }} ready-to-use tools that sit on top of your data — question papers, exam-hall seating,
+            student 360, financial reports and exports. Nothing to install.
+        </small>
     </div>
 </div>
 @stop
@@ -20,16 +23,32 @@
         <input type="text" id="apps-search" class="form-control" placeholder="Search tools...">
     </div>
     <div class="tpl-pills">
+        {{-- Counts are of LIVE tools only, so the pills add up to what the "All"
+             pill shows. The roadmap has its own toggle below. --}}
         <button type="button" class="tpl-pill apps-filter-btn {{ !$category || $category === 'all' ? 'active' : '' }}" data-category="all">
-            All <span class="tpl-pill-count">{{ $tools->count() }}</span>
+            All <span class="tpl-pill-count">{{ $liveCount }}</span>
         </button>
         @foreach($categories as $key => $cat)
+            @php $catLive = $tools->where('category', $key)->where('status', '!=', 'coming_soon')->count(); @endphp
+            @continue($catLive === 0 && $tools->where('category', $key)->isEmpty())
             <button type="button" class="tpl-pill apps-filter-btn {{ $category === $key ? 'active' : '' }}" data-category="{{ $key }}">
-                <i class="{{ $cat['icon'] }} mr-1"></i>{{ $cat['name'] }} <span class="tpl-pill-count">{{ $tools->where('category', $key)->count() }}</span>
+                <i class="{{ $cat['icon'] }} mr-1"></i>{{ $cat['name'] }} <span class="tpl-pill-count">{{ $catLive }}</span>
             </button>
         @endforeach
     </div>
 </div>
+
+@if($comingSoonCount > 0)
+    {{-- Roadmap is opt-in: a shelf that is 60% "Coming Soon" reads as an
+         unfinished product rather than a promise. --}}
+    <div class="mb-3">
+        <button type="button" id="apps-soon-toggle" class="apps-soon-btn" aria-pressed="false">
+            <i class="far fa-clock mr-1"></i>
+            <span id="apps-soon-label">Show what's coming next</span>
+            <span class="tpl-pill-count ml-1">{{ $comingSoonCount }}</span>
+        </button>
+    </div>
+@endif
 
 {{-- Tools Grid --}}
 @if($tools->isEmpty())
@@ -184,6 +203,30 @@
         background: linear-gradient(135deg, #7209b7, #560bad);
         color: #fff;
     }
+    .app-status-badge.badge-popular {
+        background: linear-gradient(135deg, #f9a826, #f77f00);
+        color: #fff;
+    }
+
+    /* Roadmap toggle */
+    .apps-soon-btn {
+        display: inline-flex;
+        align-items: center;
+        background: #fff;
+        border: 1px dashed #ced4da;
+        color: #6c757d;
+        border-radius: 20px;
+        padding: 6px 16px;
+        font-size: 13px;
+        font-weight: 500;
+        transition: border-color .18s ease, color .18s ease;
+    }
+    .apps-soon-btn:hover { border-color: #adb5bd; color: #495057; }
+    .apps-soon-btn[aria-pressed="true"] {
+        border-style: solid;
+        border-color: var(--tpl-primary);
+        color: var(--tpl-primary);
+    }
 
     /* Category tag */
     .app-cat-tag {
@@ -203,6 +246,9 @@
 <script>
 $(function() {
     var activeCategory = 'all';
+    // Roadmap items stay hidden until asked for — the shelf should read as
+    // working software, not as a list of things that do not exist yet.
+    var showComingSoon = false;
 
     function applyFilters() {
         var search = ($('#apps-search').val() || '').toLowerCase();
@@ -212,12 +258,20 @@ $(function() {
             var matchesCat = activeCategory === 'all' || $w.data('category') === activeCategory;
             var text = ($w.data('name') + ' ' + $w.data('desc')).toLowerCase();
             var matchesSearch = !search || text.indexOf(search) > -1;
-            var show = matchesCat && matchesSearch;
+            var matchesStatus = showComingSoon || $w.data('status') !== 'coming_soon';
+            var show = matchesCat && matchesSearch && matchesStatus;
             $w.toggle(show);
             if (show) visible++;
         });
         $('#apps-no-match').toggle(visible === 0);
     }
+
+    $('#apps-soon-toggle').on('click', function() {
+        showComingSoon = !showComingSoon;
+        $(this).attr('aria-pressed', showComingSoon ? 'true' : 'false');
+        $('#apps-soon-label').text(showComingSoon ? 'Hide what\'s coming next' : 'Show what\'s coming next');
+        applyFilters();
+    });
 
     $('.apps-filter-btn').on('click', function() {
         $('.apps-filter-btn').removeClass('active');
@@ -228,9 +282,11 @@ $(function() {
 
     $('#apps-search').on('keyup', applyFilters);
 
-    // Deep links (?category=...) pre-select a pill server-side; apply it now.
+    // Deep links (?category=...) pre-select a pill server-side.
     activeCategory = $('.apps-filter-btn.active').data('category') || 'all';
-    if (activeCategory !== 'all') applyFilters();
+    // Always run once on load: coming-soon cards are rendered visible and are
+    // hidden by this first pass.
+    applyFilters();
 });
 </script>
 @stop

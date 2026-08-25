@@ -34,8 +34,8 @@
             <div class="bm-mode-option" data-mode="push">
                 <div class="bm-mode-check"><i class="fas fa-check-circle"></i></div>
                 <div class="bm-mode-icon is-push"><i class="fas fa-cloud-upload-alt"></i></div>
-                <div class="bm-mode-title">Cloud Push ADMS</div>
-                <div class="bm-mode-desc">For modern Wi-Fi devices. Connects directly to our cloud via HTTP Webhook. Zero local software required.</div>
+                <div class="bm-mode-title">Cloud Push (ADMS / Webhook)</div>
+                <div class="bm-mode-desc">Device connects straight to our cloud — zero local software. ZKTeco/eSSL/Realtime use ADMS; TimeWatch & others use a JSON webhook. Pick your brand next.</div>
             </div>
 
             <div class="bm-mode-option" data-mode="camera">
@@ -61,6 +61,37 @@
                         <label for="serial_number">Serial Number</label>
                         <input type="text" name="serial_number" id="serial_number" class="form-control @error('serial_number') is-invalid @enderror" placeholder="e.g. ABCD123456789" value="{{ old('serial_number') }}">
                         @error('serial_number') <span class="invalid-feedback">{{ $message }}</span> @enderror
+                    </div>
+                </div>
+
+                {{-- Brand picker — only for Cloud Push, decides iclock vs JSON webhook --}}
+                <div class="row" id="brand_row" style="display:none;">
+                    <div class="col-md-12 mb-3">
+                        <label for="brand">Device Brand <span class="text-danger">*</span></label>
+                        <select name="brand" id="brand" class="custom-select">
+                            <option value="">— Select your device brand —</option>
+                            @foreach(config('biometric_devices.brands', []) as $key => $b)
+                                @continue(($b['protocol'] ?? '') === 'agent')
+                                <option value="{{ $key }}"
+                                    data-protocol="{{ $b['protocol'] }}"
+                                    {{ old('brand') == $key ? 'selected' : '' }}>
+                                    {{ $b['label'] }} — {{ $b['protocol'] === 'iclock' ? 'ADMS / iclock' : 'JSON webhook' }}
+                                </option>
+                            @endforeach
+                        </select>
+                        <small id="brandHint" class="text-muted d-block mt-1"></small>
+                    </div>
+                </div>
+
+                {{-- Onboarding aid: ADMS devices that reached us but aren't registered --}}
+                <div class="row" id="detectedRow" style="display:none;">
+                    <div class="col-md-12 mb-3">
+                        <div class="alert alert-info mb-0 py-2">
+                            <i class="fas fa-satellite-dish mr-1"></i>
+                            <strong>Detected devices trying to connect:</strong>
+                            <span id="detectedList"></span>
+                            <small class="d-block text-muted mt-1">Click a serial to register that device.</small>
+                        </div>
                     </div>
                 </div>
 
@@ -153,6 +184,25 @@
         const portInput = document.getElementById('port');
         const networkFields = document.getElementById('network_fields');
         const dutyRow = document.getElementById('duty_mode_row');
+        const brandRow = document.getElementById('brand_row');
+        const brandSelect = document.getElementById('brand');
+        const brandHint = document.getElementById('brandHint');
+        const serialInput = document.getElementById('serial_number');
+
+        function updateBrandHint() {
+            const opt = brandSelect.options[brandSelect.selectedIndex];
+            const protocol = opt ? opt.dataset.protocol : '';
+            if (protocol === 'iclock') {
+                brandHint.innerHTML = '<i class="fas fa-info-circle mr-1"></i> ADMS device — <strong>Serial Number is required</strong>. Zero local software; you can also push users to it.';
+                serialInput.setAttribute('required', 'required');
+            } else if (protocol === 'json_push') {
+                brandHint.innerHTML = '<i class="fas fa-info-circle mr-1"></i> JSON webhook device — we\'ll generate an API token after saving.';
+                serialInput.removeAttribute('required');
+            } else {
+                brandHint.textContent = '';
+                serialInput.removeAttribute('required');
+            }
+        }
 
         function updateFormFields(mode) {
             modeCards.forEach(c => c.classList.remove('active'));
@@ -162,20 +212,33 @@
 
             pushModeInput.value = mode;
 
+            // Reset optional bits.
+            dutyRow.style.display = 'none';
+            brandRow.style.display = 'none';
+
             if (mode === 'camera') {
                 ipAddressInput.removeAttribute('required');
                 portInput.removeAttribute('required');
                 networkFields.style.opacity = '0.5';
                 networkFields.style.pointerEvents = 'none';
                 dutyRow.style.display = 'block';
+            } else if (mode === 'push') {
+                // Cloud devices reach us over the internet — no LAN IP/port needed.
+                ipAddressInput.removeAttribute('required');
+                portInput.removeAttribute('required');
+                networkFields.style.opacity = '0.5';
+                networkFields.style.pointerEvents = 'none';
+                brandRow.style.display = 'flex';
+                updateBrandHint();
             } else {
                 ipAddressInput.setAttribute('required', 'required');
                 portInput.setAttribute('required', 'required');
                 networkFields.style.opacity = '1';
                 networkFields.style.pointerEvents = 'auto';
-                dutyRow.style.display = 'none';
             }
         }
+
+        brandSelect.addEventListener('change', updateBrandHint);
 
         modeCards.forEach(card => {
             card.addEventListener('click', function() {
@@ -184,6 +247,27 @@
         });
 
         updateFormFields(pushModeInput.value);
+
+        // Surface ADMS devices that have contacted us but aren't registered yet.
+        fetch("{{ route('school.biometric.detected_serials') }}", { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+            .then(r => r.json())
+            .then(res => {
+                const list = (res.data || []);
+                if (!list.length) return;
+                const row = document.getElementById('detectedRow');
+                const holder = document.getElementById('detectedList');
+                holder.innerHTML = list.map(d =>
+                    `<button type="button" class="btn btn-xs btn-outline-primary mr-1 mt-1 detected-sn" data-sn="${d.sn}">${d.sn} <span class="text-muted">(${d.ip || '?'})</span></button>`
+                ).join('');
+                row.style.display = 'flex';
+                holder.querySelectorAll('.detected-sn').forEach(btn => btn.addEventListener('click', function () {
+                    serialInput.value = this.dataset.sn;
+                    // Nudge the user toward Cloud Push + an ADMS brand.
+                    updateFormFields('push');
+                    serialInput.focus();
+                }));
+            })
+            .catch(() => {});
     });
 </script>
 @stop

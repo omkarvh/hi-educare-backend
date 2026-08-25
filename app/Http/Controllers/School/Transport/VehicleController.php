@@ -115,6 +115,11 @@ class VehicleController extends Controller
 
     public function show(Vehicle $vehicle)
     {
+        // The route has always existed; the view did not, so this 500'd on
+        // every visit. It is now the bus's detail page and the home of its
+        // documents (plan §4.7).
+        $vehicle->load(['documents' => fn ($q) => $q->orderByRaw('expires_on IS NULL')->orderBy('expires_on')]);
+
         return view('school.transport.vehicles.show', compact('vehicle'));
     }
 

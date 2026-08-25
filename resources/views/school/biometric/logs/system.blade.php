@@ -2,11 +2,10 @@
 
 @section('title', 'Agent System Logs')
 
-@section('content_header')
-    <h1>Agent System Logs</h1>
-@stop
+@section('content_header')@stop
 
 @section('content')
+@include('school.biometric._header', ['activeTab' => 'agent'])
     <div class="card">
         <div class="card-header">
             <h3 class="card-title">Windows Agent Debug Logs</h3>

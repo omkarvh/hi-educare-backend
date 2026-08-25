@@ -45,6 +45,30 @@
     </div>
 
     @if(isset($reportData))
+        {{-- Where an admin actually notices a register was never taken, so it is
+             where the bus data should be offered. Only shown when something is
+             genuinely missing, and worded so nobody expects it to fill a whole
+             class: only students who travel by bus can ever appear in it. --}}
+        @php
+            $pendingCount = $reportData['submissions']->where('status', 'Pending')->count();
+            $submissionDate = \Illuminate\Support\Carbon::createFromFormat('m/d/Y', request('date', now()->format('m/d/Y')))->toDateString();
+        @endphp
+        @if($pendingCount > 0 && \Illuminate\Support\Facades\Gate::allows('transport.manage'))
+            <div class="callout callout-info">
+                <h5 class="mb-1"><i class="fas fa-bus mr-1"></i> Attendance missing for {{ $pendingCount }} @terms('class')</h5>
+                <p class="mb-2">
+                    If those students travel by bus, the drivers' boarding records for this
+                    date can be turned into <strong>Present</strong> marks. It only covers
+                    students assigned to transport, it never marks anyone absent, and it
+                    never changes attendance a teacher has already saved.
+                </p>
+                <a href="{{ route('school.transport.reports.boarding', ['date' => $submissionDate]) }}"
+                   class="btn btn-sm btn-primary">
+                    <i class="fas fa-clipboard-list mr-1"></i> Open the Boarding Register
+                </a>
+            </div>
+        @endif
+
         <div class="row">
             <!-- Summary Widgets -->
             <div class="col-12 col-sm-6 col-md-3">

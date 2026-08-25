@@ -106,6 +106,16 @@
     </div>
 </div>
 
+@if(!empty($sectionDenied))
+<div class="tpl-banner is-warning d-flex align-items-center mb-3">
+    <i class="fas fa-lock fa-lg mr-3"></i>
+    <div>
+        <strong>{{ $sectionDenied }}</strong>
+        <br><small>Pick one of your own @term('section', lower: true) from the dropdown above.</small>
+    </div>
+</div>
+@endif
+
 @if($students->isNotEmpty())
 @php
     $alreadyTaken = $attendances->isNotEmpty();
@@ -362,17 +372,23 @@
                 sectionSelect.empty().append('<option value="">-- Select @term('class') First --</option>');
                 return;
             }
-            var url = '{{ route("school.get-sections", ["class_id" => ":class_id"]) }}'.replace(':class_id', classId);
+            // scope=attendance so a teacher is only offered the sections they
+            // may actually mark — otherwise picking a sibling section landed on
+            // a bare 403 page.
+            var url = '{{ route("school.get-sections", ["class_id" => ":class_id", "scope" => "attendance"]) }}'.replace(':class_id', classId);
             sectionSelect.empty().append('<option value="">-- Loading... --</option>');
             $.ajax({
                 url: url, type: "GET", dataType: "json",
                 success: function(data) {
-                    sectionSelect.empty().append('<option value="">-- Select @term('section') --</option>');
+                    sectionSelect.empty();
                     if (data.length > 0) {
+                        sectionSelect.append('<option value="">-- Select @term('section') --</option>');
                         $.each(data, function(key, value) {
                             var selected = selectedSectionId == value.id ? 'selected' : '';
                             sectionSelect.append('<option value="' + value.id + '" ' + selected + '>' + value.name + '</option>');
                         });
+                    } else {
+                        sectionSelect.append('<option value="">-- No @term('section', lower: true) assigned to you --</option>');
                     }
                 }
             });

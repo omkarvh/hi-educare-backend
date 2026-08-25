@@ -80,4 +80,15 @@
     /* Form niceties */
     .swb-card .form-control{border-radius:8px}
     .swb-card label{font-weight:600;color:var(--swb-body);font-size:.88rem}
+
+    /* Module tab bar — shared by every website screen so the ten pages read as
+       one product. Scrolls horizontally on narrow viewports rather than wrapping
+       into a ragged block. */
+    .swb-tabs{display:flex;align-items:stretch;gap:0 20px;border-bottom:1px solid var(--swb-border);margin-bottom:22px;overflow-x:auto;-webkit-overflow-scrolling:touch}
+    .swb-tabs::-webkit-scrollbar{height:0}
+    .swb-tab{padding:10px 4px;color:var(--swb-muted);font-weight:500;font-size:.9rem;text-decoration:none;position:relative;display:flex;align-items:center;white-space:nowrap}
+    .swb-tab:hover{color:var(--swb-indigo);text-decoration:none}
+    .swb-tab.active{color:var(--swb-indigo);font-weight:600}
+    .swb-tab.active::after{content:'';position:absolute;bottom:-1px;left:0;right:0;height:2px;background:var(--swb-indigo)}
+    .swb-tab i{margin-right:6px}
 </style>

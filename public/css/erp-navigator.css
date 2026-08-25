@@ -1,0 +1,690 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   ERP NAVIGATOR — content-area skin (.erpn scope)
+   ---------------------------------------------------------------------------
+   Loaded ONLY by resources/views/school/explore/index.blade.php via
+   @push('css'), so nothing here reaches another page.
+
+   The Navigator renders INSIDE the AdminLTE layout: the panel's real sidebar
+   and topbar stay, and this file styles the content column only. An earlier
+   revision was a standalone full-screen page with its own left rail; that
+   duplicated navigation the panel already has, so the rail was removed and the
+   suite switcher became the sticky pill bar below.
+
+   RELATIONSHIP TO THE TPL DESIGN SYSTEM (public/css/tpl-theme.css, loaded
+   globally by the AdminLTE page layout): this file defines new COMPONENTS
+   (suite pills, module cards, screen lists) because none exist in tpl. It
+   defines no new BRAND COLOUR — every accent derives from the global --tpl-*
+   tokens, so changing --tpl-primary re-themes this page too. Same contract
+   .pw-cw follows. Never hardcode an accent hex here.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.erpn {
+    /* ── Local vocabulary, all derived ── */
+    --accent: var(--tpl-primary, #4f46e5);
+    --accent-2: var(--tpl-primary-2, #6366f1);
+    --accent-deep: var(--tpl-primary-deep, #4338ca);
+    --accent-soft: var(--tpl-primary-soft, #eef2ff);
+    --accent-border: var(--tpl-primary-border, #c7d2fe);
+    --accent-focus: var(--tpl-primary-focus, rgba(79, 70, 229, .12));
+    --accent-grad: linear-gradient(135deg, var(--accent-2), var(--accent));
+
+    --text: var(--tpl-text, #111827);
+    --text-2: var(--tpl-text-2, #4b5563);
+    --text-3: var(--tpl-text-3, #6b7280);
+    --muted: var(--tpl-text-muted, #9ca3af);
+    --border: var(--tpl-border, #dbdfe5);
+    --line: var(--tpl-line, #dde1e6);
+    --bg-soft: var(--tpl-bg-soft, #f9fafb);
+    --card: #ffffff;
+    --radius: var(--tpl-radius, 10px);
+    --radius-sm: var(--tpl-radius-sm, 8px);
+    --shadow-sm: 0 1px 2px rgba(17, 24, 39, .04), 0 1px 3px rgba(17, 24, 39, .03);
+    --shadow-md: 0 10px 28px -10px rgba(17, 24, 39, .16), 0 4px 10px -4px rgba(17, 24, 39, .06);
+
+    /* ── Suite tones ──
+       tpl supplies blue / violet / green / amber; teal, pink and slate have no
+       tpl equivalent and are defined here as the only new colour values in the
+       file. They are category tints, never the brand accent. */
+    --tone-blue: var(--tpl-blue, #1d4ed8);
+    --tone-blue-soft: var(--tpl-blue-soft, #eff6ff);
+    --tone-violet: var(--tpl-violet, #6d28d9);
+    --tone-violet-soft: var(--tpl-violet-soft, #f5f3ff);
+    --tone-green: var(--tpl-green, #047857);
+    --tone-green-soft: var(--tpl-green-soft, #ecfdf5);
+    --tone-amber: var(--tpl-amber, #b45309);
+    --tone-amber-soft: var(--tpl-amber-soft, #fffbeb);
+    --tone-teal: #0f766e;
+    --tone-teal-soft: #f0fdfa;
+    --tone-pink: #be185d;
+    --tone-pink-soft: #fdf2f8;
+    --tone-slate: #475569;
+    --tone-slate-soft: #f1f5f9;
+
+    color: var(--text);
+
+    /* The view renders an empty @section('content_header'), which is what keeps
+       AdminLTE's page-title bar off this page — but that bar is also what
+       normally supplies the gap under the navbar, so without this the hero sits
+       flush against it. */
+    padding-top: 18px;
+}
+
+.erpn *, .erpn *::before, .erpn *::after { box-sizing: border-box; }
+
+/* Tone helper — set once on a section/card, read by its children. */
+.erpn [data-tone="blue"]   { --tone: var(--tone-blue);   --tone-soft: var(--tone-blue-soft); }
+.erpn [data-tone="violet"] { --tone: var(--tone-violet); --tone-soft: var(--tone-violet-soft); }
+.erpn [data-tone="green"]  { --tone: var(--tone-green);  --tone-soft: var(--tone-green-soft); }
+.erpn [data-tone="amber"]  { --tone: var(--tone-amber);  --tone-soft: var(--tone-amber-soft); }
+.erpn [data-tone="teal"]   { --tone: var(--tone-teal);   --tone-soft: var(--tone-teal-soft); }
+.erpn [data-tone="pink"]   { --tone: var(--tone-pink);   --tone-soft: var(--tone-pink-soft); }
+.erpn [data-tone="slate"]  { --tone: var(--tone-slate);  --tone-soft: var(--tone-slate-soft); }
+
+/* ═══ HERO ═══ */
+.erpn-hero { margin-bottom: 16px; }
+.erpn-hero h1 {
+    font-size: 23px; font-weight: 800; letter-spacing: -.02em;
+    margin: 0 0 6px; color: var(--text);
+}
+.erpn-hero p { margin: 0; font-size: 13.5px; color: var(--text-3); max-width: 660px; line-height: 1.55; }
+
+.erpn-stats { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 15px; }
+.erpn-stat {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 15px;
+    display: flex; align-items: center; gap: 11px;
+    box-shadow: var(--shadow-sm);
+}
+.erpn-stat-ico {
+    width: 31px; height: 31px; border-radius: 9px;
+    display: grid; place-items: center;
+    background: var(--accent-soft); color: var(--accent);
+    font-size: 13px;
+}
+.erpn-stat-n { font-size: 17px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.erpn-stat-l { font-size: 11px; color: var(--text-3); }
+
+/* ═══ SCHOOL JOURNEY ═══ */
+.erpn-journey {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-sm);
+    padding: 14px 16px 12px;
+    margin-bottom: 16px;
+}
+.erpn-journey-head { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; }
+.erpn-journey-title {
+    font-size: 14px; font-weight: 700; letter-spacing: -.01em;
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.erpn-journey-title > i { color: var(--accent); font-size: 13px; }
+.erpn-journey-meta {
+    font-size: 11px; font-weight: 500; color: var(--text-3);
+    letter-spacing: 0; text-transform: none;
+}
+.erpn-journey-score { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.erpn-journey-bar {
+    width: 120px; height: 6px; border-radius: 20px;
+    background: var(--divider, #f3f4f6); overflow: hidden;
+}
+.erpn-journey-bar span {
+    display: block; height: 100%; border-radius: 20px;
+    background: var(--tone-green); transition: width .3s ease;
+}
+.erpn-journey-count { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.erpn-journey-count strong { color: var(--text); font-size: 13.5px; }
+
+.erpn-journey-next {
+    font-size: 12.5px; color: var(--text-2); line-height: 1.5;
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    border-radius: var(--radius-sm);
+    padding: 8px 12px; margin-bottom: 12px;
+}
+.erpn-journey-next > i { color: var(--accent); font-size: 11px; margin-right: 5px; }
+.erpn-journey-next a {
+    color: var(--accent-deep) !important; font-weight: 600;
+    text-decoration: underline !important; margin-left: 6px; white-space: nowrap;
+}
+
+/* Horizontal rail — scrolls rather than wrapping, so the sequence stays legible. */
+.erpn-steps {
+    list-style: none; margin: 0; padding: 0 0 4px;
+    display: flex; gap: 8px;
+    overflow-x: auto; scrollbar-width: thin;
+}
+.erpn-step { flex: 0 0 auto; }
+.erpn-step > a {
+    display: flex; align-items: center; gap: 9px;
+    width: 208px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--card);
+    padding: 9px 11px;
+    text-decoration: none !important;
+    transition: border-color .14s ease, background-color .14s ease, box-shadow .14s ease;
+}
+.erpn-step > a:hover { border-color: var(--accent-border); background: var(--accent-soft); box-shadow: var(--shadow-sm); }
+.erpn-step-num {
+    width: 26px; height: 26px; border-radius: 50%;
+    display: grid; place-items: center; flex-shrink: 0;
+    font-size: 11px; font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    background: var(--bg-soft); color: var(--text-3);
+    border: 1px solid var(--border);
+}
+.erpn-step-body { min-width: 0; display: flex; flex-direction: column; }
+.erpn-step-label {
+    font-size: 12.3px; font-weight: 600; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.erpn-step-caption {
+    font-size: 10.5px; color: var(--text-3);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* Done: green tick, and the tile recedes so unfinished work reads first. */
+.erpn-step.is-done > a { background: var(--tone-green-soft); border-color: transparent; }
+.erpn-step.is-done .erpn-step-num {
+    background: var(--tone-green); border-color: var(--tone-green); color: #fff;
+}
+.erpn-step.is-done .erpn-step-label { color: var(--tone-green); }
+.erpn-step.is-done .erpn-step-caption { color: var(--tone-green); opacity: .75; }
+
+/* ═══ ROLE SWITCHER ("I am a…") ═══ */
+.erpn-roles {
+    display: flex; align-items: center; gap: 12px;
+    margin-bottom: 14px; flex-wrap: wrap;
+}
+.erpn-roles-label {
+    font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+    color: var(--text-3); display: inline-flex; align-items: center; gap: 6px;
+    flex-shrink: 0;
+}
+.erpn-roles-label i { color: var(--muted); }
+.erpn-role-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.erpn-role {
+    display: inline-flex; align-items: center; gap: 7px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text-2) !important;
+    border-radius: 20px;
+    padding: 6px 13px;
+    font-size: 12.5px; font-weight: 600;
+    text-decoration: none !important;
+    white-space: nowrap;
+    transition: border-color .14s ease, background-color .14s ease, color .14s ease;
+}
+.erpn-role i { font-size: 11.5px; opacity: .75; }
+.erpn-role:hover { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-deep) !important; }
+.erpn-role.is-active {
+    background: var(--accent); border-color: var(--accent); color: #fff !important;
+    box-shadow: 0 2px 8px var(--accent-focus);
+}
+.erpn-role.is-active i { opacity: 1; }
+.erpn-role-you {
+    font-size: 9px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
+    background: var(--bg-soft); color: var(--text-3);
+    border-radius: 4px; padding: 1px 5px;
+}
+.erpn-role.is-active .erpn-role-you { background: rgba(255, 255, 255, .24); color: #fff; }
+
+/* ═══ PREVIEW BANNER ═══ */
+.erpn-preview {
+    display: flex; align-items: flex-start; gap: 11px;
+    background: var(--tone-amber-soft, #fffbeb);
+    border: 1px solid var(--tpl-amber-border, #fde68a);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    margin-bottom: 16px;
+}
+.erpn-preview > i { color: var(--tone-amber); font-size: 14px; margin-top: 2px; flex-shrink: 0; }
+.erpn-preview-text { font-size: 12.5px; color: var(--tone-amber); line-height: 1.55; flex: 1; min-width: 0; }
+.erpn-preview-text strong { font-weight: 700; }
+.erpn-preview-back {
+    flex-shrink: 0;
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 12px; font-weight: 600;
+    color: var(--tone-amber) !important;
+    background: var(--card);
+    border: 1px solid var(--tpl-amber-border, #fde68a);
+    border-radius: var(--radius-sm);
+    padding: 6px 12px;
+    text-decoration: none !important;
+    white-space: nowrap;
+}
+.erpn-preview-back:hover { background: var(--tone-amber-soft); }
+
+/* ═══ WHAT CAN I DO? ═══ */
+.erpn-actions {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-sm);
+    padding: 14px 16px 15px;
+    margin-bottom: 16px;
+}
+.erpn-actions-head {
+    display: flex; align-items: baseline; gap: 8px;
+    margin-bottom: 11px; flex-wrap: wrap;
+}
+.erpn-actions-head > i { color: var(--accent); font-size: 13px; }
+.erpn-actions-title { font-size: 14px; font-weight: 700; letter-spacing: -.01em; }
+.erpn-actions-sub { font-size: 11.5px; color: var(--text-3); }
+
+.erpn-action-grid { display: flex; flex-wrap: wrap; gap: 7px; }
+.erpn-action {
+    display: inline-flex; align-items: center; gap: 8px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text-2) !important;
+    border-radius: 20px;
+    padding: 7px 14px;
+    font-size: 12.5px; font-weight: 600;
+    text-decoration: none !important;
+    white-space: nowrap;
+    transition: border-color .14s ease, background-color .14s ease, color .14s ease, box-shadow .14s ease;
+}
+.erpn-action > i { font-size: 11.5px; color: var(--accent); }
+.erpn-action:hover {
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+    color: var(--accent-deep) !important;
+    box-shadow: var(--shadow-sm);
+}
+/* Preview mode: another role's tasks, inert for the same reason their screen
+   links are — the viewer may hold no permission for them. */
+.erpn-action.is-static {
+    background: var(--bg-soft);
+    color: var(--text-3) !important;
+    cursor: default;
+}
+.erpn-action.is-static > i { color: var(--muted); }
+
+/* ═══ CONNECTION DIAGRAM ═══ */
+.erpn-graph {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-sm);
+    padding: 15px 16px 12px;
+    margin-bottom: 18px;
+}
+.erpn-graph-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.erpn-graph-title {
+    font-size: 14.5px; font-weight: 700; letter-spacing: -.01em;
+    display: flex; align-items: center; gap: 8px;
+}
+.erpn-graph-title i { color: var(--accent); font-size: 13px; }
+.erpn-graph-sub { font-size: 12px; color: var(--text-3); margin-top: 3px; line-height: 1.5; }
+.erpn-graph-open {
+    margin-left: auto; flex-shrink: 0;
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid var(--border); background: var(--card);
+    color: var(--text-2); border-radius: var(--radius-sm);
+    padding: 6px 12px; font-size: 12px; font-weight: 600;
+    cursor: pointer; white-space: nowrap;
+    transition: border-color .14s ease, background-color .14s ease, color .14s ease;
+}
+.erpn-graph-open:hover { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-deep); }
+
+.erpn-hubs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.erpn-hub {
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid var(--border); background: var(--card);
+    color: var(--text-2); border-radius: 20px;
+    padding: 5px 12px; font-size: 12px; font-weight: 600;
+    cursor: pointer; white-space: nowrap;
+    transition: border-color .14s ease, background-color .14s ease, color .14s ease;
+}
+.erpn-hub i { font-size: 11px; opacity: .75; }
+.erpn-hub:hover { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-deep); }
+.erpn-hub.is-active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.erpn-hub.is-active i { opacity: 1; }
+
+.erpn-graph-canvas { width: 100%; overflow-x: auto; }
+#erpn-svg { width: 100%; min-width: 620px; height: auto; display: block; }
+
+/* Spokes */
+.erpn-edge { stroke: var(--border); stroke-width: 1.5; }
+.erpn-node { cursor: pointer; }
+/* Spokes carry their own suite tone too, so the diagram is colour-matched with
+   the cards and the pills. */
+.erpn-node-box {
+    fill: var(--tone-soft, #fff);
+    stroke: var(--tone, var(--border));
+    stroke-width: 1.4;
+    transition: fill .14s ease;
+}
+.erpn-node-text { font-size: 11.5px; font-weight: 600; fill: var(--tone, var(--text-2)); transition: fill .14s ease; }
+.erpn-node:hover .erpn-node-box,
+.erpn-node:focus .erpn-node-box { fill: var(--tone, var(--bg-soft)); }
+.erpn-node:hover .erpn-node-text,
+.erpn-node:focus .erpn-node-text { fill: #fff; }
+.erpn-node:focus { outline: none; }
+.erpn-node:focus .erpn-node-box { stroke-width: 2.4; }
+
+/* Hub */
+.erpn-hub-disc { fill: var(--accent); }
+.erpn-hub-text { font-size: 13px; font-weight: 700; fill: #fff; }
+.erpn-hub-sub { font-size: 10px; font-weight: 600; fill: rgba(255, 255, 255, .8); }
+
+.erpn-edge-label {
+    min-height: 18px;
+    font-size: 12px; color: var(--text-3);
+    text-align: center; padding-top: 4px;
+}
+.erpn-graph-fallback { font-size: 12.5px; color: var(--text-2); line-height: 1.6; }
+.erpn-graph-fallback p { margin: 0 0 6px; }
+
+/* ═══ PER-CARD CONNECTIONS ═══ */
+.erpn-conn { border-top: 1px dashed rgba(255, 255, 255, .85); padding: 10px 14px 12px; }
+.erpn-conn-label {
+    font-size: 9.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+    color: var(--text-3); margin-bottom: 7px;
+    display: flex; align-items: center; gap: 5px;
+}
+.erpn-conn-label i { font-size: 9px; color: var(--muted); }
+.erpn-conn-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+/* Each chip carries its OWN data-tone, so a neighbour is coloured by the suite
+   it belongs to — the colour is information (where you'd be going), not just
+   decoration. White ground so they lift off the card's pastel wash. */
+.erpn-conn-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    border: 1px solid var(--tone, var(--border));
+    background: #fff;
+    color: var(--tone, var(--text-2));
+    border-radius: 20px;
+    padding: 3px 9px;
+    font-size: 11px; font-weight: 600;
+    cursor: pointer; white-space: nowrap;
+    transition: background-color .14s ease, color .14s ease, box-shadow .14s ease;
+}
+.erpn-conn-chip i { font-size: 9.5px; opacity: .85; }
+.erpn-conn-chip:hover {
+    background: var(--tone, var(--text));
+    color: #fff;
+    box-shadow: 0 2px 8px rgba(17, 24, 39, .16);
+}
+
+/* ═══ STICKY TOOLBAR — search + suite pills ═══
+   Replaces the old left rail. Sticks under the AdminLTE navbar so the suite
+   switcher stays reachable while scrolling a long catalog. */
+.erpn-toolbar {
+    position: sticky;
+    /* config/adminlte.php sets layout_fixed_navbar => true, so the navbar is
+       out of flow and a top:0 sticky would slide underneath it. AdminLTE 3
+       reserves the same calc for .content-wrapper's padding-top. */
+    top: calc(3.5rem + 1px);
+    z-index: 20;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-sm);
+    margin: 0 0 18px;
+    padding: 12px 14px 10px;
+}
+.erpn-search { position: relative; max-width: 520px; margin-bottom: 10px; }
+.erpn-search > i.fa-search {
+    position: absolute; left: 13px; top: 50%; transform: translateY(-50%);
+    color: var(--muted); font-size: 13px; pointer-events: none;
+}
+.erpn-search input {
+    width: 100%;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: #fff;
+    padding: 9px 40px 9px 36px;
+    font-size: 13.5px;
+    color: var(--text);
+    outline: none;
+    transition: border-color .15s ease, box-shadow .15s ease;
+}
+.erpn-search input::placeholder { color: var(--muted); }
+.erpn-search input:focus { border-color: var(--accent-border); box-shadow: 0 0 0 3px var(--accent-focus); }
+.erpn-kbd {
+    position: absolute; right: 9px; top: 50%; transform: translateY(-50%);
+    font-size: 10px; color: var(--text-3);
+    border: 1px solid var(--border); border-bottom-width: 2px;
+    border-radius: 5px; padding: 1px 6px; background: var(--bg-soft);
+}
+
+.erpn-pills {
+    display: flex; flex-wrap: nowrap; gap: 7px;
+    overflow-x: auto; padding-bottom: 2px;
+    scrollbar-width: thin;
+}
+.erpn-pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    border: 1px solid var(--border);
+    background: #fff;
+    color: var(--text-2);
+    border-radius: 20px;
+    padding: 6px 13px;
+    font-size: 12.5px; font-weight: 600;
+    white-space: nowrap; cursor: pointer;
+    transition: border-color .14s ease, background-color .14s ease, color .14s ease;
+}
+.erpn-pill i { font-size: 11.5px; opacity: .85; }
+.erpn-pill:hover { border-color: var(--muted); background: var(--bg-soft); }
+
+/* Each suite pill wears its own tone, so the filter bar and the cards below it
+   are colour-matched — picking "Operations" and seeing teal cards is one
+   recognition instead of two. The "All" pill carries no tone and stays neutral. */
+.erpn-pill[data-tone] { background: var(--tone-soft); border-color: var(--tone-soft); color: var(--tone); }
+.erpn-pill[data-tone] i { color: var(--tone); }
+.erpn-pill[data-tone]:hover { border-color: var(--tone); background: var(--tone-soft); }
+.erpn-pill[data-tone].is-active {
+    background: var(--tone); border-color: var(--tone); color: #fff;
+    box-shadow: 0 3px 10px rgba(17, 24, 39, .18);
+}
+.erpn-pill[data-tone].is-active i { color: #fff; }
+.erpn-pill[data-tone].is-active .erpn-pill-n { background: rgba(255, 255, 255, .26); color: #fff; }
+
+.erpn-pill.is-active {
+    background: var(--accent); border-color: var(--accent); color: #fff;
+    box-shadow: 0 2px 8px var(--accent-focus);
+}
+.erpn-pill.is-active i { opacity: 1; }
+.erpn-pill-n {
+    font-size: 10.5px; font-variant-numeric: tabular-nums;
+    background: var(--bg-soft); color: var(--text-3);
+    border-radius: 20px; padding: 0 6px;
+}
+.erpn-pill.is-active .erpn-pill-n { background: rgba(255, 255, 255, .24); color: #fff; }
+
+/* ═══ SUITE SECTION ═══ */
+.erpn-suite { margin-bottom: 26px; scroll-margin-top: 90px; }
+/* Each section sits on its own tinted band, so scrolling past seven suites
+   reads as seven blocks rather than one continuous grid. */
+.erpn-suite-head {
+    display: flex; align-items: center; gap: 12px; margin-bottom: 12px;
+    background: var(--tone-soft);
+    border-radius: var(--radius);
+    padding: 10px 14px;
+}
+@supports (background: color-mix(in srgb, red 50%, white)) {
+    .erpn-suite-head { background: color-mix(in srgb, var(--tone) 12%, #ffffff); }
+}
+.erpn-suite-ico {
+    width: 35px; height: 35px; border-radius: 10px;
+    display: grid; place-items: center;
+    background: var(--tone); color: #fff;
+    font-size: 15px; flex-shrink: 0;
+    box-shadow: 0 2px 8px rgba(17, 24, 39, .14);
+}
+.erpn-suite-title { font-size: 15.5px; font-weight: 700; letter-spacing: -.01em; color: var(--tone); }
+.erpn-suite-blurb { font-size: 12px; color: var(--text-3); margin-top: 1px; }
+.erpn-suite-count {
+    margin-left: auto; flex-shrink: 0;
+    font-size: 11px; font-weight: 700; color: var(--tone);
+    background: #fff;
+    border-radius: 20px; padding: 4px 11px;
+    white-space: nowrap;
+    box-shadow: 0 1px 3px rgba(17, 24, 39, .08);
+}
+
+/* ═══ MODULE CARDS ═══ */
+.erpn-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(272px, 1fr));
+    gap: 13px;
+    align-items: start;
+}
+/* Sticky-note treatment: the card takes its suite's pastel wash, so a wall of
+   38 cards reads as coloured groups instead of grey. Every value derives from
+   the suite tone already defined at the top of this file — no new accents, so
+   school branding still flows through --tpl-primary.
+   No coloured left spine: the wash plus the solid icon tile already carry the
+   suite, and the bar just added a hard edge to every card. */
+.erpn-mod {
+    /* Three depths of the same tone: a body wash, a stronger band behind the
+       card head, and a tinted shadow. All mixed from --tone, so there is still
+       exactly one colour value per suite to maintain. */
+    --wash: var(--tone-soft, var(--card));
+    --wash-strong: var(--tone-soft, var(--bg-soft));
+    --glow: rgba(17, 24, 39, .16);
+
+    background: var(--wash);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+    display: flex; flex-direction: column;
+    transition: box-shadow .18s ease, transform .18s ease;
+}
+@supports (background: color-mix(in srgb, red 50%, white)) {
+    .erpn-mod {
+        --wash: color-mix(in srgb, var(--tone) 10%, #ffffff);
+        --wash-strong: color-mix(in srgb, var(--tone) 22%, #ffffff);
+        --glow: color-mix(in srgb, var(--tone) 38%, transparent);
+        border-color: color-mix(in srgb, var(--tone) 26%, #ffffff);
+    }
+}
+/* Hover lifts into a shadow tinted with the card's own tone rather than grey. */
+.erpn-mod:hover {
+    box-shadow: 0 14px 30px -12px var(--glow), 0 4px 10px -4px rgba(17, 24, 39, .08);
+    transform: translateY(-3px);
+}
+.erpn-mod.is-open { box-shadow: 0 10px 24px -12px var(--glow), var(--shadow-sm); }
+/* Coloured band behind the card's title block — the "note header". Kept a wash
+   rather than a solid so the title and two-line description stay black-on-pale
+   and readable at 11.8px. */
+.erpn-mod-head {
+    display: flex; align-items: flex-start; gap: 12px;
+    padding: 14px 14px 13px;
+    cursor: pointer;
+    background: var(--wash-strong); border: 0; width: 100%; text-align: left;
+    font: inherit; color: inherit;
+}
+.erpn-mod-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* Solid tone, white glyph — the single biggest colour gain on the page. The
+   gradient is a lighter mix of the same tone, so it stays one value per suite. */
+.erpn-mod-ico {
+    width: 38px; height: 38px; border-radius: 11px;
+    display: grid; place-items: center;
+    background: var(--tone); color: #fff;
+    font-size: 15px; flex-shrink: 0;
+    box-shadow: 0 3px 8px rgba(17, 24, 39, .18);
+}
+@supports (background: color-mix(in srgb, red 50%, white)) {
+    .erpn-mod-ico {
+        background: linear-gradient(135deg, color-mix(in srgb, var(--tone) 72%, #ffffff), var(--tone));
+    }
+}
+.erpn-mod-body { min-width: 0; flex: 1; }
+.erpn-mod-name {
+    font-size: 13.5px; font-weight: 700; line-height: 1.3;
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+}
+.erpn-mod-desc {
+    font-size: 11.8px; color: var(--text-3); line-height: 1.5; margin-top: 5px;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.erpn-mod-chev {
+    color: var(--muted); font-size: 12px; flex-shrink: 0; margin-top: 3px;
+    transition: transform .2s ease, color .18s ease;
+}
+.erpn-mod.is-open .erpn-mod-chev { transform: rotate(90deg); color: var(--tone); }
+
+.erpn-badge {
+    font-size: 9px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
+    padding: 2px 6px; border-radius: 5px;
+    background: var(--tone); color: #fff;
+    white-space: nowrap;
+}
+.erpn-badge-n {
+    font-size: 10.5px; font-weight: 700;
+    color: var(--tone, var(--text-3)); background: rgba(255, 255, 255, .85);
+    border: 1px solid rgba(255, 255, 255, .9);
+    padding: 0 7px; border-radius: 20px;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Screen list — collapsed by default, revealed on toggle. White against the
+   card's pastel wash, so the list reads as the "paper" part of the note and
+   long screen names stay easy to scan. */
+.erpn-screens { display: none; border-top: 1px solid rgba(255, 255, 255, .7); padding: 6px; background: #fff; }
+.erpn-mod.is-open .erpn-screens { display: block; }
+.erpn-screens a {
+    display: flex; align-items: center; gap: 9px;
+    padding: 7px 9px;
+    border-radius: 7px;
+    font-size: 12.3px;
+    color: var(--text-2);
+    text-decoration: none;
+    transition: background-color .12s ease, color .12s ease;
+}
+.erpn-screens a > i:first-child { width: 15px; text-align: center; font-size: 11px; color: var(--muted); flex-shrink: 0; }
+.erpn-screens a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.erpn-screens a:hover { background: #fff; color: var(--tone); box-shadow: var(--shadow-sm); }
+.erpn-screens a:hover > i:first-child { color: var(--tone); }
+.erpn-screens a .erpn-go { margin-left: auto; opacity: 0; transition: opacity .12s ease; }
+.erpn-screens a:hover .erpn-go { opacity: 1; }
+
+/* Preview mode: another role's screens, rendered inert (the viewer may hold no
+   permission for them, so a live link would only 403). Same rhythm as the link
+   rows, minus the affordances that promise navigation. */
+.erpn-screen-static {
+    display: flex; align-items: center; gap: 9px;
+    padding: 7px 9px;
+    border-radius: 7px;
+    font-size: 12.3px;
+    color: var(--text-3);
+    cursor: default;
+}
+.erpn-screen-static > i:first-child { width: 15px; text-align: center; font-size: 11px; color: var(--muted); flex-shrink: 0; }
+.erpn-screen-static > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ═══ EMPTY ═══ */
+.erpn-empty { text-align: center; padding: 56px 20px; color: var(--text-3); }
+.erpn-empty > i { font-size: 30px; color: var(--border); margin-bottom: 14px; display: block; }
+.erpn-empty-title { font-size: 15px; font-weight: 700; color: var(--text-2); margin-bottom: 5px; }
+.erpn-empty-sub { font-size: 12.5px; }
+
+/* ═══ RESPONSIVE ═══ */
+@media (max-width: 767px) {
+    .erpn-hero h1 { font-size: 20px; }
+    .erpn-grid { grid-template-columns: 1fr; }
+    .erpn-kbd { display: none; }
+    .erpn-toolbar { padding-top: 10px; }
+}
+
+/* Respect the OS "reduce motion" setting — the hover lift is decoration. */
+@media (prefers-reduced-motion: reduce) {
+    .erpn *, .erpn *::before, .erpn *::after {
+        transition-duration: .01ms !important;
+        animation-duration: .01ms !important;
+    }
+    .erpn-mod:hover { transform: none; }
+}
+
+/* Print: the toolbar is chrome; the catalog is the content. */
+@media print {
+    .erpn-toolbar { display: none !important; }
+    .erpn-mod { break-inside: avoid; box-shadow: none; }
+    .erpn-screens { display: block !important; }
+}

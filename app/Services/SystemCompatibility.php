@@ -41,6 +41,7 @@ class SystemCompatibility
         $this->checkExtensions($rows);
         $this->checkFunctions($rows);
         $this->checkWritablePaths($rows);
+        $this->checkLogFileWritable($rows);
         $this->checkIniValues($rows);
         $this->checkHttps($rows);
         $this->checkStorageLink($rows);
@@ -160,6 +161,50 @@ class SystemCompatibility
                 'fix' => $writable ? '' : 'Set permissions 755 (or 775) on "' . $path . '" via cPanel File Manager or: chmod -R 775 ' . $path,
             ];
         }
+    }
+
+    /**
+     * The log FILE, not just the folder.
+     *
+     * checkWritablePaths() above only tests the storage/logs *directory*, which
+     * passes happily while today's laravel-Y-m-d.log inside it is owned by root
+     * and unwritable by php-fpm — the exact state that used to 500 the whole
+     * site. Nothing crashes because of it any more (config/logging.php swallows
+     * the write failure), which makes it silent, which makes surfacing it here
+     * the only way an admin ever finds out logging has stopped.
+     *
+     * @param list<array<string, string>> $rows
+     */
+    private function checkLogFileWritable(array &$rows): void
+    {
+        $configured = (string) config('logging.channels.daily.path', storage_path('logs/laravel.log'));
+        $ext = pathinfo($configured, PATHINFO_EXTENSION) ?: 'log';
+        $today = dirname($configured) . DIRECTORY_SEPARATOR
+            . pathinfo($configured, PATHINFO_FILENAME) . '-' . now()->format('Y-m-d') . '.' . $ext;
+
+        $exists = is_file($today);
+        // A file that does not exist yet is fine as long as the folder allows
+        // creating it — that is the normal state early on a fresh day.
+        $ok = $exists ? is_writable($today) : is_writable(dirname($today));
+
+        $owner = '';
+        if ($exists && function_exists('posix_getpwuid')) {
+            $info = @posix_getpwuid((int) @fileowner($today));
+            $owner = is_array($info) ? (' — owned by "' . $info['name'] . '"') : '';
+        }
+
+        $rows[] = [
+            'group' => 'Folder Permissions',
+            'name' => "Today's log file (" . basename($today) . ')',
+            'required' => 'Writable by the web server user',
+            'actual' => $ok
+                ? ($exists ? 'Writable' . $owner : 'Not created yet (folder is writable)')
+                : 'Not writable' . $owner,
+            'status' => $ok ? 'pass' : 'fail',
+            'fix' => $ok ? '' : 'Logging has stopped (the site keeps working). Over SSH run: '
+                . 'php artisan logs:repair — if that does not clear it, apply the one-time server fix '
+                . 'in docs/LOG_PERMISSIONS_FIX.md so new log files inherit the right group.',
+        ];
     }
 
     /**

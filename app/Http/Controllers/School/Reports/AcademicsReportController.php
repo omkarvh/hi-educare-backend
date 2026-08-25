@@ -25,7 +25,7 @@ class AcademicsReportController extends Controller
         $exams = Exam::where('school_id', auth()->user()->school_id)
             ->forSession(\App\Support\AcademicContext::effectiveId())
             ->get();
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         $reportData = null;
 
         if ($request->has('filter')) {
@@ -124,6 +124,7 @@ class AcademicsReportController extends Controller
         $enr = Student::ENROLLMENT_ALIAS;
 
         $students = Student::onRegister($currentSessionId)
+            ->withoutExited()
             ->where("{$enr}.school_class_id", $request->input('class_id'))
             ->where("{$enr}.section_id", $request->input('section_id'))
             ->orderByRaw('CAST(students.roll_no AS UNSIGNED), students.roll_no')
@@ -285,7 +286,7 @@ class AcademicsReportController extends Controller
         $exams = Exam::where('school_id', auth()->user()->school_id)
             ->forSession(\App\Support\AcademicContext::effectiveId())
             ->get();
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         $reportData = null;
 
         if ($request->has('filter')) {
@@ -428,7 +429,7 @@ class AcademicsReportController extends Controller
     public function consolidatedPerformanceSummary(Request $request)
     {
         $setups = \App\Models\ReportCardSetup::where('school_id', auth()->user()->school_id)->get();
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         $reportData = null;
         $studentResults = null;
         $subjects = null;
@@ -541,6 +542,7 @@ class AcademicsReportController extends Controller
         $enr = Student::ENROLLMENT_ALIAS;
 
         $students = Student::onRegister($currentSessionId)
+            ->withoutExited()
             ->where("{$enr}.school_class_id", $classId)
             ->where("{$enr}.section_id", $sectionId)
             ->get();

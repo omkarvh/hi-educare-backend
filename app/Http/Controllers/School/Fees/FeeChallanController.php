@@ -32,7 +32,7 @@ class FeeChallanController extends Controller
      */
     public function index(Request $request): View
     {
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         $statusFilter = $request->query('status', 'all');
 
         // Summary stats for cards
@@ -125,7 +125,7 @@ class FeeChallanController extends Controller
     public function create(Request $request): View
     {
         $student = null;
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         $bankAccounts = SchoolBankAccount::where('school_id', auth()->user()->school_id)->get();
 
         if ($request->filled('student_id')) {

@@ -84,7 +84,17 @@
                 <table class="table tpl-table tt-grid text-center mb-0">
                     <thead><tr><th>Period</th>@foreach($days as $day)<th>{{ $day }}</th>@endforeach</tr></thead>
                     <tbody>
-                        @foreach($timeSlots as $slot)
+                        @foreach($gridRows as $slot)
+                        @if($slot->type === 'break')
+                        {{-- Recess / lunch — a non-teaching row that spans the week for context. --}}
+                        <tr class="tt-break-row">
+                            <td class="tt-period"><strong>{{ $slot->name }}</strong><br><small class="text-muted">{{ \Carbon\Carbon::parse($slot->start_time)->format('h:i A') }}</small></td>
+                            <td colspan="{{ count($days) }}" class="tt-break-cell text-center text-muted">
+                                <i class="fas fa-mug-hot mr-1"></i>{{ $slot->name }}
+                                <small class="ml-1">{{ \Carbon\Carbon::parse($slot->start_time)->format('h:i A') }} – {{ \Carbon\Carbon::parse($slot->end_time)->format('h:i A') }}</small>
+                            </td>
+                        </tr>
+                        @else
                         <tr>
                             <td class="tt-period"><strong>{{ $slot->name }}</strong><br><small class="text-muted">{{ \Carbon\Carbon::parse($slot->start_time)->format('h:i A') }}</small></td>
                             @foreach($days as $day)
@@ -104,6 +114,7 @@
                             </td>
                             @endforeach
                         </tr>
+                        @endif
                         @endforeach
                     </tbody>
                 </table>
@@ -120,6 +131,7 @@
     .tt-grid .tt-period { background: var(--tpl-bg-soft); white-space: nowrap; }
     .tt-block { background: var(--tpl-blue-soft); border-radius: 6px; padding: 5px 6px; margin-bottom: 4px; }
     .tt-block strong { font-size: .85rem; color: var(--tpl-text); }
+    .tt-break-row .tt-break-cell { background: var(--tpl-amber-soft, #fff7e6); font-weight: 600; letter-spacing: .02em; }
     #free-results .tpl-fr-item { display: flex; align-items: center; justify-content: space-between; padding: 6px 4px; border-bottom: 1px solid var(--tpl-divider); }
     #free-results .tpl-fr-item:last-child { border-bottom: 0; }
 </style>

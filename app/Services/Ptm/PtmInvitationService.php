@@ -17,6 +17,15 @@ use Illuminate\Support\Facades\Cache;
  * wallet covers the full estimated cost — no partial paid sends. The estimate uses
  * each channel's conservative per-channel fallback rate so it can never
  * under-estimate what the per-message debits will actually charge.
+ *
+ * THE ESTIMATE MUST FAIL CLOSED. A cost of 0 has two very different meanings:
+ * "nothing here debits the wallet" (school on its own gateway, or email/push only)
+ * and "this WILL debit the wallet but I could not price it" (channel is on the
+ * platform path with no active rate card). The first is genuinely free; the second
+ * is an unknown. Treating them alike made `0 <= balance` true and let a batch go
+ * out unpriced — observed sending on a wallet holding 0.10. So an unpriceable
+ * billable channel now blocks with its own reason, `unpriced_channel`, instead of
+ * silently costing nothing.
  */
 class PtmInvitationService
 {
@@ -29,7 +38,8 @@ class PtmInvitationService
      *
      * @return array{
      *   pending:int, already_notified:int, phone_recipients:int,
-     *   channels:array<string,float>, per_recipient:float, total:float,
+     *   channels:array<string,float>, unpriced_channels:list<string>,
+     *   per_recipient:float, total:float,
      *   balance:float, currency:string, affordable:bool, sendable:bool, reason:?string
      * }
      */
@@ -43,26 +53,38 @@ class PtmInvitationService
         $phoneRecipients = $meeting->invitations()->whereNull('notified_at')->whereNotNull('guardian_phone')->count();
 
         $settings = $this->settings($school);
-        $channels = $this->walletBilledChannels($meeting, $settings);
+        $billed = $this->walletBilledChannels($meeting, $settings);
+        $channels = $billed['priced'];
+        $unpriced = $billed['unpriced'];
         $perRecipient = round(array_sum($channels), 2);
         $total = round($perRecipient * $phoneRecipients, 2);
         $balance = (float) $wallet->balance;
 
         [$sendable, $reason] = $this->sendability($meeting, $settings, $pending);
-        $affordable = $total <= $balance;
+
+        // A billable channel we cannot price means $total is no longer an upper
+        // bound on what the send will cost, so the affordability comparison is
+        // meaningless — refuse rather than guess. Only bites when there is
+        // actually someone to charge for: with no phone recipients the channel
+        // never fires, so an absent rate card is harmless.
+        $unpriceable = $unpriced !== [] && $phoneRecipients > 0;
+        $affordable = !$unpriceable && $total <= $balance;
 
         return [
-            'pending'          => $pending,
-            'already_notified' => $alreadyNotified,
-            'phone_recipients' => $phoneRecipients,
-            'channels'         => $channels,
-            'per_recipient'    => $perRecipient,
-            'total'            => $total,
-            'balance'          => $balance,
-            'currency'         => $wallet->currency ?: platform_currency_code(),
-            'affordable'       => $affordable,
-            'sendable'         => $sendable && $affordable,
-            'reason'           => !$sendable ? $reason : (!$affordable ? 'insufficient_balance' : null),
+            'pending'           => $pending,
+            'already_notified'  => $alreadyNotified,
+            'phone_recipients'  => $phoneRecipients,
+            'channels'          => $channels,
+            'unpriced_channels' => $unpriced,
+            'per_recipient'     => $perRecipient,
+            'total'             => $total,
+            'balance'           => $balance,
+            'currency'          => $wallet->currency ?: platform_currency_code(),
+            'affordable'        => $affordable,
+            'sendable'          => $sendable && $affordable,
+            'reason'            => !$sendable
+                ? $reason
+                : ($unpriceable ? 'unpriced_channel' : (!$affordable ? 'insufficient_balance' : null)),
         ];
     }
 
@@ -155,39 +177,53 @@ class PtmInvitationService
     }
 
     /**
-     * Channels whose sends will debit the wallet for this meeting, mapped to the
-     * conservative per-message rate. Mirrors the platform-path decision in
-     * {@see \App\Channels\SmsChannel} / {@see \App\Channels\WhatsAppChannel}.
+     * Channels whose sends will debit the wallet for this meeting, split into the
+     * ones we could price and the ones we could not. Mirrors the platform-path
+     * decision in {@see \App\Channels\SmsChannel} / {@see \App\Channels\WhatsAppChannel}.
      *
-     * @return array<string,float>
+     * The split is the point. Previously an unpriceable channel was simply dropped,
+     * which is indistinguishable from "this channel does not bill" — see the class
+     * docblock. A channel reaches `unpriced` only when it passed every
+     * will-this-debit-the-wallet gate and then had no active rate card.
+     *
+     * @return array{priced:array<string,float>, unpriced:list<string>}
      */
     private function walletBilledChannels(PtmMeeting $meeting, $settings): array
     {
+        $empty = ['priced' => [], 'unpriced' => []];
+
         if (!$settings) {
-            return [];
+            return $empty;
         }
 
         $school = $meeting->school;
         $wallet = $this->wallet->getOrCreateWallet($school);
-        $channels = [];
+        $priced = [];
+        $unpriced = [];
 
-        if ($settings->send_whatsapp && $school->whatsapp_enabled
-            && $wallet->usesPlatform('whatsapp') && !$this->hasOwnWhatsAppGateway($school)) {
-            $rate = $this->wallet->rateFor('whatsapp', null);
-            if ($rate !== null) {
-                $channels['whatsapp'] = $rate;
+        $billed = [
+            'whatsapp' => (bool) $settings->send_whatsapp && $school->whatsapp_enabled
+                && $wallet->usesPlatform('whatsapp') && !$this->hasOwnWhatsAppGateway($school),
+            'sms' => (bool) $settings->send_sms && $school->canSendSms()
+                && $wallet->usesPlatform('sms') && !$this->hasOwnSmsGateway($school),
+        ];
+
+        foreach ($billed as $channel => $debitsWallet) {
+            if (!$debitsWallet) {
+                continue;
             }
+
+            $rate = $this->wallet->rateFor($channel, null);
+
+            if ($rate === null) {
+                $unpriced[] = $channel;
+                continue;
+            }
+
+            $priced[$channel] = $rate;
         }
 
-        if ($settings->send_sms && $school->canSendSms()
-            && $wallet->usesPlatform('sms') && !$this->hasOwnSmsGateway($school)) {
-            $rate = $this->wallet->rateFor('sms', null);
-            if ($rate !== null) {
-                $channels['sms'] = $rate;
-            }
-        }
-
-        return $channels;
+        return ['priced' => $priced, 'unpriced' => $unpriced];
     }
 
     private function hasOwnSmsGateway(School $school): bool

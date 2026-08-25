@@ -35,9 +35,9 @@ class ClassworkController extends Controller
     private function selectableClasses(?Staff $staff)
     {
         if ($staff) {
-            return SchoolClass::whereIn('id', $staff->getAllottedClassIds())->get();
+            return SchoolClass::whereIn('id', $staff->getAllottedClassIds())->orderedByLevel()->get();
         }
-        return SchoolClass::all(); // Auto-scoped via BelongsToSchool trait
+        return SchoolClass::orderedByLevel()->get(); // Auto-scoped via BelongsToSchool trait
     }
 
     /** Abort if a restricted teacher tries to touch another teacher's entry. */

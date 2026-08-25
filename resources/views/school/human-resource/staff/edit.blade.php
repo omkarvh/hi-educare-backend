@@ -146,38 +146,10 @@
                         {{-- Custom Fields Tab --}}
                         @if($customFields->count() > 0)
                         <div class="tab-pane fade" id="customTab" role="tabpanel">
-                            <div class="row">
-                                @foreach($customFields as $field)
-                                    <div class="form-group col-md-6">
-                                        <label>{{ $field->name }} @if($field->is_required)<span class="text-danger">*</span>@endif</label>
-                                        @php
-                                            $fieldName = 'custom_fields[' . $field->id . ']';
-                                            $fieldValue = old('custom_fields.' . $field->id, $existingValues[$field->id] ?? '');
-                                        @endphp
-                                        @if($field->type == 'textarea')
-                                            <textarea name="{{ $fieldName }}" class="form-control" {{ $field->is_required ? 'required' : '' }}>{{ $fieldValue }}</textarea>
-                                        @elseif($field->type == 'dropdown')
-                                            <select name="{{ $fieldName }}" class="form-control" {{ $field->is_required ? 'required' : '' }}>
-                                                <option value="">Select {{ $field->name }}</option>
-                                                @if(is_array($field->options))
-                                                    @foreach($field->options as $option)
-                                                        <option value="{{ $option }}" {{ $fieldValue == $option ? 'selected' : '' }}>{{ $option }}</option>
-                                                    @endforeach
-                                                @endif
-                                            </select>
-                                        @elseif($field->type == 'file')
-                                            <input type="file" name="{{ $fieldName }}" class="form-control-file" {{ $field->is_required && !$fieldValue ? 'required' : '' }}>
-                                            @if($fieldValue)
-                                                <small class="form-text text-muted mt-1">
-                                                    Current: <a href="{{ \App\Support\Media::url($fieldValue) }}" target="_blank">View File</a>
-                                                </small>
-                                            @endif
-                                        @else
-                                            <input type="{{ $field->type }}" name="{{ $fieldName }}" class="form-control" value="{{ $fieldValue }}" {{ $field->is_required ? 'required' : '' }}>
-                                        @endif
-                                    </div>
-                                @endforeach
-                            </div>
+                            @include('school.human-resource.staff._custom-fields', [
+                                'customFields' => $customFields,
+                                'values'       => $existingValues,
+                            ])
                         </div>
                         @endif
                     </div>
@@ -264,7 +236,7 @@
 @stop
 
 @section('js')
-<script>
-    // Add any specific JS needed for this page in the future
-</script>
+@if($customFields->count() > 0)
+    @include('school.human-resource.staff._custom-fields-js')
+@endif
 @stop

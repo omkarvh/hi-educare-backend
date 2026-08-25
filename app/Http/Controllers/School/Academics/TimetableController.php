@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\School\Academics;
 
 use App\Http\Controllers\Controller;
+use App\Models\PeriodSet;
 use App\Models\SchoolClass;
 use App\Models\Section;
 use App\Models\Staff;
@@ -70,7 +71,7 @@ class TimetableController extends Controller
         $sessionId = $this->currentSessionId($user);
 
         // Start building the query for the "Class" dropdown
-        $classesQuery = SchoolClass::with('sections');
+        $classesQuery = SchoolClass::with('sections')->orderedByLevel();
 
         // === RESTRICTION LOGIC FOR TEACHERS ===
         if ($user->user_type === 'teacher' && $user->staff) {
@@ -88,7 +89,10 @@ class TimetableController extends Controller
         $subjects = collect(); // Default to empty if no section selected
         $electiveGroups = collect();
         $sectionSubjectStaff = collect();
-        $timeSlots = TimeSlot::orderBy('sort_order')->orderBy('start_time')->get();
+        // Rows shown in the grid — resolved to the selected section's shift below.
+        // (When no section is selected the grid isn't rendered, so this stays empty.)
+        $timeSlots = collect();
+        $periodSet = null;
         $days = Days::all();
 
         // If a section has been selected from the dropdowns
@@ -106,6 +110,10 @@ class TimetableController extends Controller
                 }
             }
             // === END OF SECURITY CHECK ===
+
+            // The period set (shift) this section follows — its slots are the grid's rows.
+            $periodSet = PeriodSet::forSection($selectedSection);
+            $timeSlots = PeriodSet::slotQueryForSection($selectedSection)->get();
 
             // Fetch the timetable entries for the authorized section, scoped to the current
             // session, grouped per cell — a cell may hold multiple parallel elective rows.
@@ -143,6 +151,7 @@ class TimetableController extends Controller
             'electiveGroups',
             'sectionSubjectStaff',
             'timeSlots',
+            'periodSet',
             'days'
         ));
     }
@@ -183,9 +192,14 @@ class TimetableController extends Controller
         $validSubjectIds = $section->schoolClass->subjects()->pluck('subjects.id')->map(fn($id) => (int) $id)->all();
         $validTeacherIds = Staff::whereHas('user', fn($q) => $q->where('user_type', 'teacher'))->pluck('id')->map(fn($id) => (int) $id)->all();
 
-        // Teaching slots, keyed by id, plus a precomputed map of overlapping-slot ids per slot
-        // (used for true wall-clock conflict detection rather than exact slot-id matching).
-        $slots = TimeSlot::teaching()->get();
+        // Teaching slots of THIS section's shift, keyed by id, plus a precomputed map of
+        // overlapping-slot ids per slot (used for true wall-clock conflict detection rather
+        // than exact slot-id matching). Scoping to the section's period set keeps the
+        // iteration to the exact cells the builder rendered.
+        $periodSet = PeriodSet::forSection($section);
+        $slots = TimeSlot::teaching()
+            ->when($periodSet, fn($q) => $q->where('period_set_id', $periodSet->id))
+            ->get();
         $slotById = $slots->keyBy('id');
         $overlapBySlot = [];
         foreach ($slots as $s) {

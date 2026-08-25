@@ -1,6 +1,6 @@
 ﻿@php
     $__guestFavicon = null;
-    $__appName = 'Hi-educare';
+    $__appName = 'ProjectWorlds';
     $__tagline = 'Smart Schools, Stronger Future';
     $__appLogo = null;
     try { 

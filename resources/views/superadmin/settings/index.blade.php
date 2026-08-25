@@ -137,6 +137,11 @@
     {{ session('error') }}
 </x-adminlte-alert>
 @endif
+@if(session('warning'))
+<x-adminlte-alert theme="warning" title="Heads up" dismissable>
+    {{ session('warning') }}
+</x-adminlte-alert>
+@endif
 
 <div class="row">
     {{-- Vertical Tab Navigation --}}

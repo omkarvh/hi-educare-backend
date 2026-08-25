@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Parent;
 
 use App\Http\Controllers\Controller;
-use App\Models\Student;
+use App\Traits\AuthorizesParentStudent;
 use App\Models\StudyMaterial;
 use App\Models\Syllabus;
 use Illuminate\Http\Request;
@@ -12,16 +12,17 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class StudyCenterController extends Controller
 {
+    use AuthorizesParentStudent;
+
     /**
      * Get the syllabus structure for the active student, with optional search.
      */
     public function getSyllabus(Request $request)
     {
         $request->validate(['student_id' => 'required|exists:students,id']);
-        $studentId = $request->input('student_id');
         $searchQuery = $request->input('search'); // <<< ADDED: Get search query
 
-        $student = Student::with('currentSession.schoolClass.subjects')->findOrFail($studentId);
+        $student = $this->authorizeStudent($request, ['currentSession.schoolClass.subjects']);
         if (!$student->currentSession) {
             return response()->json(['error' => 'No active session found for this student.'], 422);
         }
@@ -88,10 +89,9 @@ class StudyCenterController extends Controller
     public function getStudyMaterials(Request $request)
     {
         $request->validate(['student_id' => 'required|exists:students,id']);
-        $studentId = $request->input('student_id');
         $searchQuery = $request->input('search'); // <<< ADDED: Get search query
 
-        $student = Student::with('currentSession.schoolClass.subjects')->findOrFail($studentId);
+        $student = $this->authorizeStudent($request, ['currentSession.schoolClass.subjects']);
         if (!$student->currentSession) {
             return response()->json(['error' => 'No active session found for this student.'], 422);
         }
@@ -149,8 +149,7 @@ class StudyCenterController extends Controller
     {
         $material = StudyMaterial::findOrFail($materialId);
 
-        $studentId = $request->input('student_id');
-        $student = Student::with('currentSession')->findOrFail($studentId);
+        $student = $this->authorizeStudent($request, ['currentSession']);
         if (!$student->currentSession) {
             abort(422, 'No active session found for this student.');
         }

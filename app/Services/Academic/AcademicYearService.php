@@ -36,9 +36,11 @@ class AcademicYearService
     /**
      * Resolve the active session for a school, or null if it has none.
      *
-     * @param int|null $schoolId When null, resolves from the authenticated user.
+     * @param int|string|null $schoolId When null, resolves from the authenticated user.
+     *        Accepts a string because some MySQL drivers (emulated prepares) return
+     *        integer columns as strings; resolveSchoolId() normalises it to ?int.
      */
-    public function currentOrNull(?int $schoolId = null): ?AcademicSession
+    public function currentOrNull(int|string|null $schoolId = null): ?AcademicSession
     {
         $schoolId = $this->resolveSchoolId($schoolId);
         $overrideId = AcademicContext::getSessionId();
@@ -65,7 +67,7 @@ class AcademicYearService
      * The session whose date range contains $date, or null. Used as a fallback
      * by currentOrNull() and available for explicit date-based lookups.
      */
-    public function resolveByDate(Carbon $date, ?int $schoolId = null): ?AcademicSession
+    public function resolveByDate(Carbon $date, int|string|null $schoolId = null): ?AcademicSession
     {
         $schoolId = $this->resolveSchoolId($schoolId);
 
@@ -84,7 +86,7 @@ class AcademicYearService
      *
      * @throws NoCurrentSessionException
      */
-    public function current(?int $schoolId = null): AcademicSession
+    public function current(int|string|null $schoolId = null): AcademicSession
     {
         return $this->currentOrNull($schoolId)
             ?? throw new NoCurrentSessionException(
@@ -94,7 +96,7 @@ class AcademicYearService
     }
 
     /** Convenience: the active session id, or null. */
-    public function currentId(?int $schoolId = null): ?int
+    public function currentId(int|string|null $schoolId = null): ?int
     {
         return $this->currentOrNull($schoolId)?->id;
     }
@@ -184,8 +186,10 @@ class AcademicYearService
             ->where('school_id', $schoolId);
     }
 
-    protected function resolveSchoolId(?int $schoolId): ?int
+    protected function resolveSchoolId(int|string|null $schoolId): ?int
     {
-        return $schoolId ?? Auth::user()?->school_id;
+        $schoolId = $schoolId ?? Auth::user()?->school_id;
+
+        return $schoolId !== null ? (int) $schoolId : null;
     }
 }

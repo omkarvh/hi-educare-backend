@@ -13,6 +13,7 @@ class ExamAdmitCardSetting extends Model
     protected $fillable = [
         'school_id',
         'exam_id',
+        'template_id',
         'is_released',
         'release_from',
         'available_until',
@@ -40,5 +41,17 @@ class ExamAdmitCardSetting extends Model
     public function exam()
     {
         return $this->belongsTo(Exam::class);
+    }
+
+    /**
+     * The admit card design this exam prints with. Null = fall back to the
+     * school default, then to the auto-provisioned classic design.
+     *
+     * NOTE: no booted() hook on this model, ever — defining one on a
+     * BelongsToSchool model silently drops SchoolScope and the auto school_id.
+     */
+    public function template()
+    {
+        return $this->belongsTo(Certificate::class, 'template_id');
     }
 }

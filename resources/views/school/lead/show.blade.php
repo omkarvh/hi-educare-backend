@@ -35,6 +35,37 @@
         <a href="{{ route('school.leads.board') }}" class="btn tpl-btn-ghost btn-sm"><i class="fas fa-arrow-left mr-1"></i> Back to board</a>
     </div>
 
+    {{-- Possible duplicates: shown, never merged. A wrong merge destroys two
+         records' history; a wrong warning costs two seconds. --}}
+    @if($duplicates['leads']->isNotEmpty() || $duplicates['students']->isNotEmpty())
+        <div class="alert alert-warning" style="font-size:.85rem">
+            <div style="font-weight:700"><i class="fas fa-clone mr-1"></i> This may be the same family as an existing record</div>
+            @foreach($duplicates['leads'] as $dup)
+                <div class="mt-1">
+                    <i class="fas fa-funnel-dollar text-muted mr-1"></i>
+                    <a href="{{ route('school.leads.show', $dup->id) }}">{{ $dup->student_name ?: 'Unnamed lead' }}</a>
+                    <span class="text-muted">
+                        · {{ optional($dup->schoolClass)->name ?? $dup->class_name ?? 'no class' }}
+                        · {{ optional($dup->pipelineStage)->name ?? 'no stage' }}
+                        · added {{ optional($dup->created_at)->format('d M Y') }}
+                        @if($dup->converted_student_id) · <strong>already admitted</strong> @endif
+                    </span>
+                </div>
+            @endforeach
+            @foreach($duplicates['students'] as $student)
+                <div class="mt-1">
+                    <i class="fas fa-user-graduate text-muted mr-1"></i>
+                    <a href="{{ route('school.students.show', $student->id) }}">{{ trim($student->first_name . ' ' . $student->last_name) }}</a>
+                    <span class="text-muted">
+                        · already a student{{ optional(optional($student->currentSession)->schoolClass)->name ? ' in ' . $student->currentSession->schoolClass->name : '' }}
+                        · same mobile number
+                    </span>
+                </div>
+            @endforeach
+            <div class="text-muted mt-2" style="font-size:.78rem">Matched on mobile number or email. If this is a sibling, that is expected — link the parent account when you admit.</div>
+        </div>
+    @endif
+
     <div class="row">
         {{-- Summary --}}
         <div class="col-lg-4 mb-3">
@@ -56,10 +87,26 @@
                             <a href="{{ route('school.students.show', $lead->converted_student_id) }}" class="alert-link d-inline-block mt-1"><i class="fas fa-external-link-alt mr-1"></i>Open student profile</a>
                         </div>
                     @elseif(auth()->user()->can('lead.convert'))
-                        @if(optional($lead->pipelineStage)->kind === 'won')
-                            <a href="{{ route('school.leads.convert.review', $lead->id) }}" class="btn tpl-btn-primary btn-block mb-3"><i class="fas fa-user-plus mr-1"></i> Convert to Student</a>
+                        {{-- Available on every stage: admitting the student is what
+                             WINS the lead, so the stage is the outcome of this
+                             button, not a precondition for showing it. --}}
+                        @if($readiness['ready'] && $lead->school_class_id && $conversion && $conversion['sections']->isNotEmpty())
+                            <button type="button" class="btn tpl-btn-primary btn-block mb-1" data-toggle="modal" data-target="#quickAdmitModal"><i class="fas fa-bolt mr-1"></i> Quick Admit</button>
+                            <a href="{{ route('school.leads.convert.review', $lead->id) }}" class="btn tpl-btn-ghost btn-sm btn-block mb-2">Review full admission form</a>
                         @else
-                            <div class="alert alert-light border py-2 px-3 mb-3" style="font-size:.78rem"><i class="fas fa-info-circle mr-1 text-muted"></i> Move this lead to the <strong>Enrolled</strong> (won) stage to convert it into a student.</div>
+                            <a href="{{ route('school.leads.convert.review', $lead->id) }}" class="btn tpl-btn-primary btn-block mb-2"><i class="fas fa-user-plus mr-1"></i> Convert to Student</a>
+                            @if(!$readiness['ready'])
+                                <p class="text-muted mb-2" style="font-size:.75rem"><i class="fas fa-bolt mr-1"></i> Complete the <a href="#tab-application" data-toggle="tab" onclick="$('a[href=\'#tab-application\']').tab('show')">application</a> to admit in one click.</p>
+                            @endif
+                        @endif
+                        @if(optional($lead->pipelineStage)->kind !== 'won')
+                            <p class="text-muted mb-2" style="font-size:.75rem"><i class="fas fa-info-circle mr-1"></i> Admitting moves this lead to <strong>{{ optional($wonStage)->name ?? 'Enrolled' }}</strong> automatically.</p>
+                        @endif
+                        @php($pendingDocs = $lead->documents->where('status', 'pending')->count())
+                        @if($pendingDocs)
+                            <p class="mb-3" style="font-size:.75rem;color:#b45309"><i class="fas fa-exclamation-triangle mr-1"></i> {{ $pendingDocs }} document(s) still unverified — only verified documents are carried into the student record.</p>
+                        @else
+                            <div class="mb-3"></div>
                         @endif
                     @endif
 
@@ -104,6 +151,9 @@
                         <li class="nav-item"><a class="nav-link" data-toggle="tab" href="#tab-docs"><i class="fas fa-folder-open mr-1"></i> Documents
                             @php($pending = $lead->documents->where('status','pending')->count())
                             @if($pending)<span class="badge badge-warning">{{ $pending }}</span>@endif
+                        </a></li>
+                        <li class="nav-item"><a class="nav-link" data-toggle="tab" href="#tab-application"><i class="fas fa-clipboard-list mr-1"></i> Application
+                            <span class="badge {{ $readiness['ready'] ? 'badge-success' : 'badge-warning' }}">{{ $readiness['pct'] }}%</span>
                         </a></li>
                         <li class="nav-item"><a class="nav-link" data-toggle="tab" href="#tab-assess"><i class="fas fa-file-signature mr-1"></i> Entrance &amp; Counselling</a></li>
                     </ul>
@@ -228,6 +278,11 @@
                             <p class="text-muted mb-0" style="font-size:.72rem">PDF / JPG / PNG, up to 10 MB. Files are stored privately.</p>
                         </div>
 
+                        {{-- APPLICATION --}}
+                        <div class="tab-pane fade" id="tab-application">
+                            @include('school.lead.partials.application-tab')
+                        </div>
+
                         {{-- ENTRANCE + COUNSELLING --}}
                         <div class="tab-pane fade" id="tab-assess">
                             <h6 style="font-weight:700" class="mb-2"><i class="fas fa-file-signature mr-1" style="color:#f59e0b"></i> Entrance test</h6>
@@ -273,6 +328,10 @@
             </div>
         </div>
     </div>
+
+    @if($conversion && $readiness['ready'] && $lead->school_class_id && $conversion['sections']->isNotEmpty())
+        @include('school.lead.partials.quick-admit-modal')
+    @endif
 @stop
 
 @section('js')

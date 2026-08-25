@@ -4,6 +4,8 @@
 <div class="row mb-2"><div class="col-sm-6"><h1 class="m-0">{{ $paper->title }} — Preview</h1></div><div class="col-sm-6"><ol class="breadcrumb float-sm-right"><li class="breadcrumb-item"><a href="{{ route('school.apps.qpg.papers.index') }}">Papers</a></li><li class="breadcrumb-item active">Preview</li></ol></div></div>
 @stop
 @section('content')
+@include('apps.tools.question-paper-generator.papers.wizard._steps', ['current' => 4])
+<a href="{{ route('school.apps.qpg.papers.pick-questions', $paper) }}" class="btn btn-outline-secondary btn-sm mb-3"><i class="fas fa-arrow-left mr-1"></i> Back to questions</a>
 @if(session('success'))<div class="alert alert-success alert-dismissible"><button type="button" class="close" data-dismiss="alert">×</button>{{ session('success') }}</div>@endif
 @if(session('error'))<div class="alert alert-danger alert-dismissible"><button type="button" class="close" data-dismiss="alert">×</button>{{ session('error') }}</div>@endif
 @if(isset($validation) && !$validation['valid'])<div class="alert alert-warning"><i class="fas fa-exclamation-triangle mr-1"></i> {{ $validation['message'] }}</div>@endif
@@ -26,7 +28,7 @@
     <h5 class="mt-3 border-bottom pb-1">Section {{ $section->section_label }}: {{ $section->section_title_en ?? '' }} <small class="text-muted">({{ $section->marks_per_question }} marks × {{ $section->question_count }})</small></h5>
     @if($section->instructions_en)<p class="text-muted small">{{ $section->instructions_en }}</p>@endif
     @foreach($section->paperQuestions as $pq)
-        <div class="mb-2 pl-3"><strong>Q{{ $pq->question_number }}.</strong> {{ $pq->question?->question_text_en ?? '—' }} <span class="badge badge-light">[{{ $pq->getEffectiveMarks() }} marks]</span>
+        <div class="mb-2 pl-3"><strong>Q{{ $pq->question_number }}.</strong> {{ $pq->question ? strip_tags($pq->question->question_text_en) : '—' }} <span class="badge badge-light">[{{ $pq->getEffectiveMarks() }} marks]</span>
         @if($pq->question?->hasOptions())<ul class="mb-0">@foreach($pq->question->options as $opt)<li>{{ $opt->option_key }}) {{ $opt->option_text_en }} @if($opt->is_correct)<span class="badge badge-success">✓</span>@endif</li>@endforeach</ul>@endif
         </div>
     @endforeach

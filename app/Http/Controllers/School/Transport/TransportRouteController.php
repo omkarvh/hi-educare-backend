@@ -67,7 +67,7 @@ class TransportRouteController extends Controller
      */
     public function show(TransportRoute $route)
     {
-        $route->load('stops', 'studentAssignments.student', 'studentAssignments.stop');
+        $route->load('stops', 'schedules', 'studentAssignments.student', 'studentAssignments.stop');
 
         // Get all active students who do NOT have a transport assignment yet
         $unassignedStudents = Student::where('status', 'active')

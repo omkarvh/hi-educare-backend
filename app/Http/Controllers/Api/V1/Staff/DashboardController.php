@@ -238,6 +238,28 @@ class DashboardController extends Controller
             }
         }
 
+        // Written answers on online exams waiting for a human. Worth a badge
+        // because inaction here leaves a student's result reading "pending
+        // review" indefinitely — nothing else in that module blocks on a person.
+        if ($school->isModuleEnabled('online_exam') && $user->can('exam.online_exam.manage')) {
+            // Same class scope the module's own screens use: a teacher's badge
+            // must not count answers on papers they cannot open.
+            $classIds = $user->user_type === 'school_admin' || $user->can('exam.online_exam.settings')
+                ? null
+                : ($staff?->getAllottedClassIds()->map(fn ($id) => (int) $id)->all() ?? []);
+
+            $pendingMarking = app(\App\Services\OnlineExam\OnlineExamDashboardService::class)
+                ->pendingReview($classIds)['answers'] ?? 0;
+
+            if ($pendingMarking > 0) {
+                $items[] = [
+                    'key'   => 'online_exam_marking',
+                    'count' => $pendingMarking,
+                    'label' => $pendingMarking === 1 ? 'Answer to mark' : 'Answers to mark',
+                ];
+            }
+        }
+
         if ($user->can('hr.leave.approve')) {
             $pending = LeaveRequest::where('school_id', $school->id)
                 ->where('status', 'pending')

@@ -9,18 +9,23 @@ use App\Models\Notice;
 use App\Models\OnlineExam;
 use App\Models\Student;
 use App\Models\StudentAttendance;
+use App\Services\ParentAppCapabilities;
+use App\Traits\AuthorizesParentStudent;
 use Illuminate\Http\Request;
 use Carbon\Carbon;
 
 class DashboardController extends Controller
 {
-    public function index(Request $request)
+    use AuthorizesParentStudent;
+
+    public function index(Request $request, ParentAppCapabilities $capabilities)
     {
         $request->validate(['student_id' => 'required|integer']);
-        $studentId = $request->input('student_id');
-        
-        // Eager load relationships needed for the entire dashboard
-        $student = Student::with(['currentSession.academicSession', 'school'])->findOrFail($studentId);
+
+        // Was Student::findOrFail($studentId) — which checked nothing beyond the
+        // school scope, so any parent could read another family's child by id.
+        $student = $this->authorizeStudent($request, ['currentSession.academicSession', 'school']);
+        $studentId = $student->id;
 
         if (!$student->currentSession) {
             return response()->json(['message' => 'Student has no active session.'], 404);
@@ -60,7 +65,11 @@ class DashboardController extends Controller
              })
              ->count();
 
-        $onlineExamCount = OnlineExam::where('section_id', $currentSession->section_id)
+        $onlineExamCount = OnlineExam::query()
+            // Self-generated practice sets are not exams the school set; they
+            // would make this month's count climb every time a student practises.
+            ->catalogue()
+            ->where('section_id', $currentSession->section_id)
             ->where(function ($query) use ($startOfMonth, $endOfMonth) {
                 $query->whereBetween('start_time', [$startOfMonth, $endOfMonth])
                       ->orWhereBetween('end_time', [$startOfMonth, $endOfMonth]);
@@ -89,13 +98,15 @@ class DashboardController extends Controller
                     'email' => $school->email,
                 ],
                 'academic_session' => optional($currentSession->academicSession)->name,
-                'modules' => [
-                    'cbc' => $school->isModuleEnabled('cbc'),
-                    'assessment' => $school->isModuleEnabled('assessment'),
-                    'ai_assistant' => $school->isModuleEnabled('ai_assistant'),
-                    'knowledge_base' => $school->isModuleEnabled('knowledge_base'),
-                ],
+                // Every module the parent API gates on, derived from the route table
+                // rather than hand-listed — see ParentAppCapabilities for why. The app
+                // hides a tile whenever its module is false; anything absent from this
+                // map has no gate on its route and is always available.
+                'modules' => $capabilities->forSchool($school),
                 'chatbot_logo' => \App\Models\Setting::where('key', 'ai_chatbot_logo')->value('value'),
+                // Parent's pinned home shortcuts (P4). null → the app applies its
+                // default set. Saved via PUT /parent/preferences.
+                'pinned_features' => $request->user()->parent_pinned_features,
             ]
         ]);
     }

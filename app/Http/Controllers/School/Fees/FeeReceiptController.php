@@ -5,12 +5,12 @@ namespace App\Http\Controllers\School\Fees;
 use App\Http\Controllers\Controller;
 use App\Models\FeeDeposit;
 use App\Services\FeeReceiptFallbackService;
+use App\Services\Pdf\PdfRenderer;
 use App\Traits\HandlesPdfAssets;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
-use Spatie\Browsershot\Browsershot;
 use Symfony\Component\HttpFoundation\Response;
 
 class FeeReceiptController extends Controller
@@ -64,7 +64,7 @@ class FeeReceiptController extends Controller
     }
 
     /**
-     * Download a fee receipt as a PDF using Spatie Browsershot with DomPDF fallback.
+     * Download a fee receipt as a PDF using the browser engine, with DomPDF fallback.
      *
      * @param \Illuminate\Http\Request $request
      * @param int $id  The FeeDeposit ID.
@@ -293,23 +293,21 @@ class FeeReceiptController extends Controller
         $safeReceiptNo = preg_replace('/[\/\\\\:*?"<>|]+/', '-', (string) $feeDeposit->receipt_no);
         $filename = 'Fee_Receipt_' . $safeReceiptNo . '.pdf';
 
-        // 1. Try Spatie Browsershot (Puppeteer)
+        // 1. Try the Chrome-backed renderer
         try {
-            $browsershot = Browsershot::html($pdfHtml);
-            $this->configureBrowsershot($browsershot);
-
-            if ($isLandscape) {
-                $browsershot->landscape();
-            }
-
-            $pdfContent = $browsershot->pdf();
+            $pdfContent = app(PdfRenderer::class)->pdf($pdfHtml, [
+                'landscape' => $isLandscape,
+            ]);
 
             return response($pdfContent)
                 ->header('Content-Type', 'application/pdf')
-                ->header('Content-Disposition', 'attachment; filename="' . $filename . '"');
+                ->header('Content-Disposition', 'attachment; filename="' . $filename . '"')
+                // The DomPDF fallback is silent by design — this names the
+                // engine that actually produced the file.
+                ->header('X-Pdf-Engine', app(PdfRenderer::class)->name());
 
-        } catch (\Exception $e) {
-            Log::warning('Browsershot PDF generation failed for Fee Receipt. Falling back to DomPDF. Error: ' . $e->getMessage());
+        } catch (\Throwable $e) {
+            Log::warning('Chrome PDF generation failed for Fee Receipt. Falling back to DomPDF. Error: ' . $e->getMessage());
 
             // 2. Fallback to Barryvdh DomPDF
             try {
@@ -318,7 +316,7 @@ class FeeReceiptController extends Controller
                 $pdf = Pdf::loadHTML($dompdfHtml)
                     ->setPaper('a4', $isLandscape ? 'landscape' : 'portrait');
 
-                return $pdf->download($filename);
+                return $pdf->download($filename, ['X-Pdf-Engine' => 'dompdf-fallback']);
             } catch (\Exception $dompdfException) {
                 Log::error('DomPDF fallback generation failed for Fee Receipt. Error: ' . $dompdfException->getMessage());
                 return back()->with('error', 'Failed to generate PDF download. Details: ' . $dompdfException->getMessage());

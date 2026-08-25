@@ -23,16 +23,7 @@
 @if(session('error'))
     <x-adminlte-alert theme="danger" title="Error" dismissable>{{ session('error') }}</x-adminlte-alert>
 @endif
-@if ($errors->any())
-    <div class="alert alert-danger">
-        <p><strong><i class="fas fa-exclamation-triangle"></i> Oops! Please fix the errors below.</strong></p>
-        <ul>
-            @foreach ($errors->all() as $error)
-                <li>{{ $error }}</li>
-            @endforeach
-        </ul>
-    </div>
-@endif
+@include('school.student.students._error-summary')
 
 <form action="{{ route('school.students.update', $student->id) }}" method="POST" enctype="multipart/form-data">
     @csrf

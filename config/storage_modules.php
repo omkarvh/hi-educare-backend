@@ -47,6 +47,7 @@ return [
         'study_materials'        => ['label' => 'Study Materials',       'icon' => 'fa-book-reader',   'module' => 'Academics'],
 
         // --- Exams / Certificates ----------------------------------------
+        'question_attachments'   => ['label' => 'Question Attachments',  'icon' => 'fa-photo-video',   'module' => 'Examinations'],
         'uploaded_marksheets'    => ['label' => 'Uploaded Marksheets',   'icon' => 'fa-file-invoice',  'module' => 'Examinations'],
         'marksheets'             => ['label' => 'Generated Marksheets',  'icon' => 'fa-file-invoice',  'module' => 'Examinations'],
         'osm'                    => ['label' => 'Online Exam / OSM',     'icon' => 'fa-laptop',        'module' => 'Examinations'],

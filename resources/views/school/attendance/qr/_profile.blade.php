@@ -34,9 +34,14 @@
                 <div class="qr-times"><span>{{ __('Scanning again will mark the OUT time.') }}</span></div>
             </div>
         </div>
-        <button type="button" class="btn tpl-btn-primary qr-submit" data-type="{{ $type }}" data-id="{{ $id }}">
-            <i class="fas fa-sign-out-alt mr-1"></i> {{ __('Mark OUT') }}
-        </button>
+        <div class="qr-actions">
+            <button type="button" class="btn tpl-btn-primary qr-submit" data-type="{{ $type }}" data-id="{{ $id }}">
+                <i class="fas fa-sign-out-alt mr-1"></i> {{ __('Mark OUT') }}
+            </button>
+            <button type="button" class="btn tpl-btn-ghost qr-cancel">
+                <i class="fas fa-times mr-1"></i> {{ __('Cancel') }}
+            </button>
+        </div>
     @else
         @unless ($setting->auto_attendance)
             <div class="qr-status-picker">
@@ -51,9 +56,20 @@
                     @endforeach
                 </div>
             </div>
-            <button type="button" class="btn tpl-btn-primary qr-submit" data-type="{{ $type }}" data-id="{{ $id }}">
-                <i class="fas fa-check mr-1"></i> {{ __('Submit Attendance') }}
-            </button>
+            <div class="qr-actions">
+                <button type="button" class="btn tpl-btn-primary qr-submit" data-type="{{ $type }}" data-id="{{ $id }}">
+                    <i class="fas fa-check mr-1"></i> {{ __('Submit Attendance') }}
+                </button>
+                <button type="button" class="btn tpl-btn-ghost qr-cancel">
+                    <i class="fas fa-times mr-1"></i> {{ __('Cancel') }}
+                </button>
+            </div>
+
+            {{-- The camera stays paused while this panel is up, so the operator can
+                 pick a status without a stray re-scan wiping their selection. --}}
+            <p class="qr-paused-note mt-3 mb-0">
+                <i class="fas fa-pause-circle"></i> {{ __('Scanning is paused until you submit or cancel.') }}
+            </p>
         @else
             <div class="qr-submitting"><i class="fas fa-spinner fa-pulse"></i> {{ __('Submitting...') }}</div>
             <input type="hidden" class="qr-auto-submit" data-type="{{ $type }}" data-id="{{ $id }}">

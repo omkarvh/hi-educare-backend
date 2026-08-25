@@ -11,12 +11,17 @@ services:
       - db
     environment:
       CONTAINER_ROLE: web
-      RUN_MIGRATIONS: "false"   # fresh install imports the .sql dump; set true only for vendor updates
+      # 3.5.0 -> 3.6.0 ships 60+ migrations. Leave true for this upgrade,
+      # then set back to "false" once the panel is verified.
+      RUN_MIGRATIONS: "true"
     volumes:
       - ./.env.production:/var/www/html/.env:ro
       - erp_storage:/var/www/html/storage/app
     ports:
       - "8091:80"
+    # Chrome buffers renders in /dev/shm. Docker's 64 MB default makes
+    # multi-page marksheets and ID-card batches fail intermittently.
+    shm_size: 512mb
 
   scheduler:
     image: school-erp:latest

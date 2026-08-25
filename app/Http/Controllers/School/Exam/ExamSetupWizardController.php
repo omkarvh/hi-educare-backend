@@ -173,7 +173,7 @@ class ExamSetupWizardController extends Controller
 
                 // 4. The grid: a distribution per class × subject × component.
                 $rows = 0;
-                $classes = SchoolClass::with('subjects')->whereIn('id', $data['class_ids'])->get();
+                $classes = SchoolClass::with('subjects')->whereIn('id', $data['class_ids'])->orderedByLevel()->get();
                 foreach ($classes as $class) {
                     foreach ($class->subjects as $subject) {
                         foreach ($components as $c) {
@@ -266,7 +266,7 @@ class ExamSetupWizardController extends Controller
      */
     private function breakdown(array $classIds, int $componentCount): array
     {
-        $classes = SchoolClass::with('subjects')->whereIn('id', $classIds)->get();
+        $classes = SchoolClass::with('subjects')->whereIn('id', $classIds)->orderedByLevel()->get();
 
         $rows = [];
         $total = 0;
@@ -285,7 +285,7 @@ class ExamSetupWizardController extends Controller
     /** Classes with their subject counts, for the class-picker step. */
     private function classOptions()
     {
-        return SchoolClass::withCount('subjects')->orderBy('id')->get()
+        return SchoolClass::withCount('subjects')->orderedByLevel()->get()
             ->map(fn ($c) => ['id' => $c->id, 'name' => $c->name, 'subjects' => $c->subjects_count]);
     }
 

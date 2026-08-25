@@ -39,9 +39,12 @@ class LessonPlanReportController extends Controller
         $report = $this->buildReport($request);
 
         $staff = $this->restrictedStaff();
-        // Order by id = creation order = proper educational sequence (Nursery, KG,
-        // Class I…); ordering by name sorts alphabetically (wrong: Class IX before V).
-        $classes  = SchoolClass::orderBy('id')->get(['id', 'name']);
+        // orderedByLevel(): the school's own saved class order (Academics -> Classes
+        // -> Reorder), falling back to the name heuristic. Ordering by id only LOOKED
+        // correct because ids happened to match academic order on seeded data; it
+        // breaks the moment a class is added late or dragged. See
+        // docs/class-ordering-consistency-plan.md.
+        $classes  = SchoolClass::orderedByLevel()->get(['id', 'name']);
 
         // Subjects are scoped to the chosen class so the picker is unambiguous;
         // with no class selected we list all subjects.

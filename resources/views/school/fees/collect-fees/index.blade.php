@@ -206,6 +206,7 @@
                                 <option value="QR / UPI">QR / UPI</option>
                                 <option value="Cheque">Cheque</option>
                                 <option value="Bank Transfer">Bank Transfer</option>
+                                <option value="Other">Other</option>
                             </select>
                             <div class="mt-2 text-info">
                                 <div class="custom-control custom-checkbox">

@@ -68,7 +68,7 @@ class StudentAdmissionService
      *              after the student is created (e.g. lead write-back), so the
      *              whole conversion is atomic.
      *
-     * @return array{credentials: array, student: Student}
+     * @return array{credentials: array, student: Student, linked_parent: ?User}
      */
     public function admit(School $school, array $data, array $opts = []): array
     {
@@ -95,6 +95,7 @@ class StudentAdmissionService
             $studentData['is_rte'] = filter_var($data['is_rte'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
             $tempCredentials = [];
+            $linkedExistingParent = null;
             $parentType = $data['parent_type'] ?? 'new';
 
             if ($parentType === 'existing') {
@@ -134,7 +135,29 @@ class StudentAdmissionService
                 $parentUsername = !empty($data['parent_email']) ? $data['parent_email'] : 'P' . preg_replace('/[^0-9]/', '', $fatherPhone);
                 $parentUser = User::where('email', $parentUsername)->where('school_id', $school->id)->first();
 
-                if (!$parentUser) {
+                if ($parentUser) {
+                    // A parent already in THIS school is the sibling case, and
+                    // reusing the account is right — but it used to happen in
+                    // total silence, so the admin believed a new login had been
+                    // created. Hand it back for the caller to report.
+                    $linkedExistingParent = $parentUser;
+                } else {
+                    // users.email is unique across the WHOLE platform while the
+                    // lookup above is school-scoped, so a parent belonging to
+                    // another school lands here and User::create dies as a raw
+                    // 1062. Fail with something the admin can act on instead —
+                    // and never link across tenants.
+                    $takenElsewhere = User::withoutGlobalScopes()
+                        ->where('email', $parentUsername)
+                        ->exists();
+
+                    if ($takenElsewhere) {
+                        throw new \Exception(
+                            'A parent login "' . $parentUsername . '" already exists on the platform. '
+                            . 'Enter a different Parent Account Login Email for this admission.'
+                        );
+                    }
+
                     $cleanedPhone = preg_replace('/[^0-9]/', '', $fatherPhone);
                     $password = !empty($cleanedPhone) ? $cleanedPhone : strtoupper(Str::random(6));
 
@@ -214,11 +237,16 @@ class StudentAdmissionService
 
             if (!empty($data['custom_fields']) && is_array($data['custom_fields'])) {
                 foreach ($data['custom_fields'] as $fieldId => $value) {
+                    $row = [
+                        'custom_field_id' => $fieldId,
+                        'record_type'     => CustomFieldValue::TYPE_STUDENT,
+                        'record_id'       => $student->id,
+                    ];
+
                     if ($value instanceof UploadedFile) {
-                        $path = $value->store('custom_fields', 'public');
-                        CustomFieldValue::create(['custom_field_id' => $fieldId, 'record_id' => $student->id, 'value' => $path]);
+                        CustomFieldValue::create($row + ['value' => \App\Support\Media::store($value, 'custom_fields')]);
                     } elseif ($value !== null && $value !== '') {
-                        CustomFieldValue::create(['custom_field_id' => $fieldId, 'record_id' => $student->id, 'value' => $value]);
+                        CustomFieldValue::create($row + ['value' => $value]);
                     }
                 }
             }
@@ -229,7 +257,14 @@ class StudentAdmissionService
                 $opts['within']($student);
             }
 
-            return ['credentials' => $tempCredentials, 'student' => $student];
+            return [
+                'credentials'   => $tempCredentials,
+                'student'       => $student,
+                // Non-null when this admission was attached to a parent account
+                // that already existed in the school, so the caller can say so
+                // rather than leaving the admin to assume a new login was made.
+                'linked_parent' => $linkedExistingParent,
+            ];
         });
     }
 
@@ -242,14 +277,24 @@ class StudentAdmissionService
         $feeGroup = FeeGroup::with('feeTypes')->where('school_id', $student->school_id)->findOrFail($feeGroupId);
         $totalGroupAmount = $feeGroup->feeTypes->sum('pivot.amount');
 
+        // school_id must be explicit. BelongsToSchool fills it from the LOGGED-IN
+        // user, and this service also runs from a queued bulk import and the lead
+        // conversion bridge, where there is no authenticated user — the column is
+        // NOT NULL with no default, so the insert dies as a raw SQL 1364.
         $studentFee = StudentFee::firstOrCreate(
             ['student_id' => $student->id, 'fee_group_id' => $feeGroupId],
-            ['total_amount' => $totalGroupAmount, 'due_amount' => $totalGroupAmount, 'status' => 'unpaid']
+            [
+                'school_id' => $student->school_id,
+                'total_amount' => $totalGroupAmount,
+                'due_amount' => $totalGroupAmount,
+                'status' => 'unpaid',
+            ]
         );
 
         if ($studentFee->wasRecentlyCreated) {
             foreach ($feeGroup->feeTypes as $feeType) {
                 StudentFeeItem::create([
+                    'school_id' => $student->school_id,
                     'student_fee_id' => $studentFee->id,
                     'fee_type_id' => $feeType->id,
                     'due_date' => $feeType->pivot->due_date,

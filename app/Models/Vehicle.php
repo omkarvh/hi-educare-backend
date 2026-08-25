@@ -47,4 +47,20 @@ class Vehicle extends Model
     {
         return $this->hasMany(TransportRoute::class);
     }
+
+    public function trips(): HasMany
+    {
+        return $this->hasMany(VehicleTrip::class);
+    }
+
+    public function drivers(): HasMany
+    {
+        return $this->hasMany(TransportDriver::class);
+    }
+
+    /** RC, insurance, fitness, permit, PUC — see VehicleDocument. */
+    public function documents(): HasMany
+    {
+        return $this->hasMany(VehicleDocument::class);
+    }
 }

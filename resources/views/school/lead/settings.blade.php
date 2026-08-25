@@ -139,4 +139,75 @@
             </div>
         </div>
     </div>
+
+    {{-- What happens when a lead becomes a student --}}
+    <div class="row">
+        <div class="col-12">
+            <div class="card tpl-card">
+                <div class="card-body">
+                    <h6 style="font-weight:700" class="mb-1"><i class="fas fa-exchange-alt mr-1" style="color:#4f46e5"></i> Conversion</h6>
+                    <form action="{{ route('school.leads.settings.conversion.save') }}" method="POST">
+                        @csrf
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="lead_post_admission_fee" id="lead_post_admission_fee" value="1" {{ auth()->user()->school->lead_post_admission_fee ? 'checked' : '' }}>
+                            <label class="form-check-label" for="lead_post_admission_fee" style="font-size:.86rem">
+                                Post the paid admission fee to the student's fee ledger on conversion
+                            </label>
+                        </div>
+                        <p class="text-muted mt-1" style="font-size:.8rem">
+                            Only applies to applications whose fee is <strong>Verified</strong> — a real receipt is created and it appears in your collection reports.
+                            Leave this off if you account for admission fees outside the fee ledger.
+                        </p>
+                        <button class="btn tpl-btn-primary btn-sm"><i class="fas fa-save mr-1"></i> Save</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {{-- Which application fields the applicant fills in themselves --}}
+    <div class="row">
+        <div class="col-12">
+            <div class="card tpl-card">
+                <div class="card-body">
+                    <h6 style="font-weight:700" class="mb-1"><i class="fas fa-clipboard-list mr-1" style="color:#4f46e5"></i> Application form (what parents see)</h6>
+                    <p class="text-muted" style="font-size:.82rem">
+                        These are the fields on the <a href="{{ route('public.admission.complete', auth()->user()->school->slug) }}" target="_blank">self-service application page</a> you send to applicants.
+                        Unticking a field only hides it from parents — your staff can still fill it in on the lead.
+                        <strong>Required</strong> means the parent cannot submit without it, which is not the same as the
+                        <span class="text-danger">*</span> fields, which are the ones needed before the child can be admitted.
+                    </p>
+
+                    <form action="{{ route('school.leads.settings.application-fields.save') }}" method="POST">
+                        @csrf
+                        <div class="row">
+                            @foreach($appSections as $sectionKey => $section)
+                                <div class="col-lg-6 mb-3">
+                                    <div style="font-weight:600;font-size:.85rem;color:#0f172a;border-bottom:1px solid #e2e8f0;padding-bottom:5px;margin-bottom:8px">
+                                        <i class="fas {{ $section['icon'] }} mr-1" style="color:#6366f1"></i> {{ $section['label'] }}
+                                    </div>
+                                    @foreach($section['fields'] as $key => $field)
+                                        @php($override = $appOverrides->get($key))
+                                        @php($shown = $override ? (bool) $override->show_on_public : ($field['public'] ?? true))
+                                        <div class="d-flex align-items-center justify-content-between py-1" style="font-size:.82rem">
+                                            <label class="mb-0" style="font-weight:400;cursor:pointer">
+                                                <input type="checkbox" name="show[{{ $key }}]" value="1" {{ $shown ? 'checked' : '' }}>
+                                                <span class="ml-1">{{ $field['label'] }}</span>
+                                                @if($field['required'] ?? false)<span class="text-danger" title="Needed before this child can be admitted">*</span>@endif
+                                            </label>
+                                            <label class="mb-0 text-muted" style="font-weight:400;cursor:pointer;font-size:.75rem">
+                                                <input type="checkbox" name="required[{{ $key }}]" value="1" {{ $override && $override->is_required ? 'checked' : '' }}>
+                                                <span class="ml-1">Required</span>
+                                            </label>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            @endforeach
+                        </div>
+                        <button class="btn tpl-btn-primary btn-sm"><i class="fas fa-save mr-1"></i> Save application form</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
 @stop

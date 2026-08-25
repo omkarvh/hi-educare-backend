@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Parent;
 
 use App\Http\Controllers\Controller;
+use App\Models\PeriodSet;
 use App\Models\Student;
 use App\Models\TimeSlot;
 use App\Models\Timetable;
@@ -35,8 +36,11 @@ class TimetableController extends Controller
         $sessionId = $student->currentSession->academic_session_id;
         $timetable = [];
 
-        // Fetch time slots and days of the week
-        $timeSlots = TimeSlot::orderBy('sort_order')->orderBy('start_time')->get();
+        // Grid rows = the periods of this student's shift (their class's period set),
+        // so a morning-shift student sees morning periods, not the whole school's.
+        $timeSlots = $section
+            ? PeriodSet::slotQueryForSection($section)->get()
+            : TimeSlot::orderBy('sort_order')->orderBy('start_time')->get();
         $days = Days::all();
 
         if ($section) {

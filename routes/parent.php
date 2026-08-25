@@ -158,8 +158,15 @@ Route::middleware(['parent_auth'])->prefix('parent')->name('parent.')->group(fun
     Route::prefix('online-exam')->name('online-exam.')->middleware('module:online_exam')->group(function () {
         Route::get('/', [OnlineExamController::class, 'index'])->name('index');
         Route::get('/take/{exam}', [OnlineExamController::class, 'show'])->name('show');
+        // Autosave. The web player had none — only the mobile API did — so a
+        // refresh or a dropped connection mid-exam lost every answer.
+        Route::post('/save-answer/{exam}', [OnlineExamController::class, 'saveAnswer'])->name('save-answer');
         Route::post('/submit/{exam}', [OnlineExamController::class, 'store'])->name('store');
         Route::get('/result/{attempt}', [OnlineExamController::class, 'result'])->name('result');
+        Route::get('/mastery', [OnlineExamController::class, 'mastery'])->name('mastery');
+        // Builds (or resumes) an ad-hoc weak-topic set and drops the student
+        // straight into the player — there is no set to browse to first.
+        Route::post('/practise', [OnlineExamController::class, 'practise'])->name('practise');
     });
 
     // =========================================================================

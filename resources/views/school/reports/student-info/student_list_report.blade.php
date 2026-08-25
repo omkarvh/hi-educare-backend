@@ -74,6 +74,8 @@
                     <th>@term('class') (@term('section'))</th>
                     <th>Outcome</th>
                     <th>Gender</th>
+                    <th>Birth Date</th>
+                    <th>Age</th>
                     <th>Category</th>
                     <th>Father's Name</th>
                     <th>Father's Phone</th>
@@ -91,12 +93,14 @@
                         </span>
                     </td>
                     <td>{{ $student->gender }}</td>
+                    <td>{{ optional($student->date_of_birth)->format('d-M-Y') ?? '—' }}</td>
+                    <td>{{ $student->date_of_birth ? \Carbon\Carbon::parse($student->date_of_birth)->age : '—' }}</td>
                     <td>{{ $student->studentCategory->name ?? 'N/A' }}</td>
                     <td>{{ $student->father_name }}</td>
                     <td>{{ $student->father_phone }}</td>
                 </tr>
                 @empty
-                <tr><td colspan="8" class="text-center">No students found for the selected criteria.</td></tr>
+                <tr><td colspan="10" class="text-center">No students found for the selected criteria.</td></tr>
                 @endforelse
             </tbody>
         </table>

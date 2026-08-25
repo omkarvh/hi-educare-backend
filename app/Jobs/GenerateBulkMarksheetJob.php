@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use App\Traits\HandlesPdfAssets;
-use Spatie\Browsershot\Browsershot;
+use App\Services\Pdf\PdfRenderer;
 use App\Notifications\BulkMarksheetReadyNotification;
 
 class GenerateBulkMarksheetJob implements ShouldQueue, ShouldBeUnique
@@ -52,6 +52,9 @@ class GenerateBulkMarksheetJob implements ShouldQueue, ShouldBeUnique
         private readonly int $sectionId,
         private readonly int $initiatedByUserId,
         private readonly int $academicSessionId,
+        // When true, restrict to currently-studying pupils (matches the "Currently
+        // studying only" Show filter); default false = full register incl. promoted.
+        private readonly bool $activeOnly = false,
     ) {}
 
     /**
@@ -71,7 +74,10 @@ class GenerateBulkMarksheetJob implements ShouldQueue, ShouldBeUnique
         // The register of the requested session — everyone who sat in this class that
         // year, whatever became of them since. Anything narrower and last year's class
         // prints as an empty PDF, because by then they have all been promoted out.
+        // ...minus recorded exits, so the batch matches the on-screen list exactly.
         $students = Student::onRegister($this->academicSessionId)
+            ->withoutExited()
+            ->when($this->activeOnly, fn ($q) => $q->currentlyStudyingOnly())
             ->where("{$enr}.school_class_id", $this->classId)
             ->where("{$enr}.section_id", $this->sectionId)
             ->orderByRaw('CAST(students.roll_no AS UNSIGNED), students.roll_no')
@@ -89,7 +95,9 @@ class GenerateBulkMarksheetJob implements ShouldQueue, ShouldBeUnique
         // ── Generate each student's marksheet HTML ────────────────────────────
         foreach ($students as $index => $student) {
             try {
-                $html = $markSheetService->generate($this->setup, $student);
+                // Pass the session explicitly — the queue has no auth/pin, so the
+                // service can't otherwise know which year's elective choices to honour.
+                $html = $markSheetService->generate($this->setup, $student, $this->academicSessionId);
 
                 // Convert images to base64 for reliable PDF rendering
                 $html = $this->convertImagesToBase64($html);
@@ -124,7 +132,7 @@ class GenerateBulkMarksheetJob implements ShouldQueue, ShouldBeUnique
         </style>
         </head><body>' . $allHtml . '</body></html>';
 
-        // ── Render combined HTML to PDF via Browsershot ─────────────────────
+        // ── Render combined HTML to PDF via the browser engine ──────────────
         $filename = 'bulk_marksheet_setup_' . $this->setup->id . '_class_' . $this->classId . '_' . now()->format('Ymd_His') . '.pdf';
         $storagePath = 'marksheets/bulk/' . $filename;
         $absolutePath = storage_path('app/' . $storagePath);
@@ -132,15 +140,10 @@ class GenerateBulkMarksheetJob implements ShouldQueue, ShouldBeUnique
         // Ensure the directory exists
         Storage::makeDirectory('marksheets/bulk');
 
-        $pdfRenderer = Browsershot::html($fullHtml);
-        $this->configureBrowsershot($pdfRenderer);
-        $pdfRenderer->margins(10, 10, 10, 10);
-
-        if (($this->setup->orientation ?? 'portrait') === 'landscape') {
-            $pdfRenderer->landscape();
-        }
-
-        $pdf = $pdfRenderer->pdf();
+        $pdf = app(PdfRenderer::class)->pdf($fullHtml, [
+            'margins'   => 10,
+            'landscape' => ($this->setup->orientation ?? 'portrait') === 'landscape',
+        ]);
         Storage::put($storagePath, $pdf);
 
         // ── Generate a 24-hour signed download URL ──────────────────────────

@@ -105,6 +105,8 @@ class MasterMenuSeeder extends Seeder
             ['name' => 'Hostel', 'icon' => 'fas fa-fw fa-hotel'],
             ['name' => 'Communicate', 'icon' => 'fas fa-fw fa-bullhorn'],
             ['name' => 'Certificates', 'icon' => 'fas fa-fw fa-certificate'],
+            ['name' => 'ID Cards', 'module_key' => 'id_cards', 'icon' => 'fas fa-fw fa-id-card'],
+            ['name' => 'School Website', 'module_key' => 'website', 'icon' => 'fas fa-fw fa-globe'],
             ['name' => 'Settings & Billing', 'icon' => 'fas fa-fw fa-cogs'],
 
             // Nested Groups
@@ -120,6 +122,8 @@ class MasterMenuSeeder extends Seeder
             ['name' => 'Front Office Dashboard', 'route' => 'school.front-office.dashboard', 'icon' => 'fas fa-fw fa-desktop'],
             ['name' => 'Admission Enquiries', 'route' => 'school.front-office.admission-enquiries.index', 'icon' => 'fas fa-fw fa-user-tie'],
             ['name' => 'Visitor Book', 'route' => 'school.front-office.visitor-logs.index', 'icon' => 'fas fa-fw fa-book'],
+            ['name' => 'Gate Passes', 'route' => 'school.front-office.gate-passes.index', 'icon' => 'fas fa-fw fa-door-open'],
+            ['name' => 'Campus Workers', 'route' => 'school.front-office.campus-workers.index', 'icon' => 'fas fa-fw fa-hard-hat'],
             ['name' => 'Complaints', 'route' => 'school.front-office.complaints.index', 'icon' => 'fas fa-fw fa-exclamation-circle'],
             ['name' => 'Postal Records', 'route' => 'school.front-office.postal-records.index', 'icon' => 'fas fa-fw fa-mail-bulk'],
             ['name' => 'Student Admission', 'route' => 'school.students.create', 'icon' => 'fas fa-fw fa-user-plus'],
@@ -128,7 +132,7 @@ class MasterMenuSeeder extends Seeder
             ['name' => 'Student Attendance', 'route' => 'school.student-attendance.index', 'icon' => 'fas fa-fw fa-calendar-check'],
             ['name' => 'Behavior Records', 'route' => 'school.student-behavior.index', 'icon' => 'fas fa-fw fa-address-book'],
             ['name' => 'Student Categories', 'route' => 'school.student-categories.index', 'icon' => 'fas fa-fw fa-tags'],
-            ['name' => 'Disabled Students', 'route' => 'school.disabled-students.index', 'icon' => 'fas fa-fw fa-user-slash'],
+            ['name' => 'TC & Exit', 'route' => 'school.student-exits.index', 'icon' => 'fas fa-fw fa-user-slash'],
             ['name' => 'Classes & Sections', 'route' => 'school.classes.index', 'icon' => 'fas fa-fw fa-chalkboard'],
             ['name' => 'Subjects', 'route' => 'school.subjects.index', 'icon' => 'fas fa-fw fa-book'],
             ['name' => 'Assign Subjects', 'route' => 'school.assign-subjects.index', 'icon' => 'fas fa-fw fa-link'],
@@ -148,8 +152,10 @@ class MasterMenuSeeder extends Seeder
             ['name' => 'Generate Marksheet', 'route' => 'school.marksheet.index', 'icon' => 'fas fa-fw fa-print'],
             ['name' => 'Upload Marksheet', 'route' => 'school.marksheet.upload', 'icon' => 'fas fa-fw fa-file-upload'],
             ['name' => 'Manage Uploads', 'route' => 'school.marksheet.upload.list', 'icon' => 'fas fa-fw fa-tasks'],
+            ['name' => 'Online Exam Dashboard', 'route' => 'school.online-exam.dashboard', 'icon' => 'fas fa-fw fa-tachometer-alt'],
             ['name' => 'Manage Online Exams', 'route' => 'school.online-exam.manage-exams.index', 'icon' => 'fas fa-fw fa-edit'],
             ['name' => 'Question Bank', 'route' => 'school.online-exam.question-bank.index', 'icon' => 'fas fa-fw fa-list-alt'],
+            ['name' => 'Chapters & Topics', 'route' => 'school.online-exam.question-topics.index', 'icon' => 'fas fa-fw fa-sitemap'],
             ['name' => 'Manage Syllabus', 'route' => 'school.study-center.syllabus.index', 'icon' => 'fas fa-fw fa-sitemap'],
             ['name' => 'Manage Resources', 'route' => 'school.study-center.materials.index', 'icon' => 'fas fa-fw fa-folder'],
             ['name' => 'Homework & Assignments', 'route' => 'school.study-center.homework.index', 'icon' => 'fas fa-fw fa-edit'],
@@ -213,7 +219,27 @@ class MasterMenuSeeder extends Seeder
             ['name' => 'Notice Board', 'route' => 'school.notices.index', 'icon' => 'fas fa-fw fa-clipboard-list'],
             ['name' => 'Events & Holidays', 'route' => 'school.events.index', 'icon' => 'fas fa-fw fa-calendar-star'],
             ['name' => 'Certificate Templates', 'route' => 'school.certificate-templates.index', 'icon' => 'fas fa-fw fa-file-alt'],
-            ['name' => 'Generate Document', 'route' => 'school.generate-document.index', 'icon' => 'fas fa-fw fa-print'],
+            ['name' => 'Certificates & Documents', 'route' => 'school.generate-document.index', 'icon' => 'fas fa-fw fa-print'],
+            ['name' => 'Student ID Cards', 'route' => 'school.id-cards.students', 'module_key' => 'id_cards', 'icon' => 'fas fa-fw fa-user-graduate'],
+            ['name' => 'Staff ID Cards', 'route' => 'school.id-cards.staff', 'module_key' => 'id_cards', 'icon' => 'fas fa-fw fa-id-badge'],
+            ['name' => 'Card Designs', 'route' => 'school.id-cards.designs', 'module_key' => 'id_cards', 'icon' => 'fas fa-fw fa-palette'],
+            // School Website — the public site builder. Its own group rather
+            // than a Settings child: it is a standalone, separately-sold product.
+            ['name' => 'Website Overview', 'route' => 'school.website.dashboard', 'module_key' => 'website', 'icon' => 'fas fa-fw fa-tachometer-alt'],
+            ['name' => 'Pages', 'route' => 'school.website.pages.index', 'module_key' => 'website', 'icon' => 'fas fa-fw fa-file-alt'],
+            ['name' => 'Hero Slides', 'route' => 'school.website.slides.index', 'module_key' => 'website', 'icon' => 'fas fa-fw fa-images'],
+            ['name' => 'Facilities', 'route' => 'school.website.facilities.index', 'module_key' => 'website', 'icon' => 'fas fa-fw fa-swimmer'],
+            ['name' => 'Testimonials', 'route' => 'school.website.testimonials.index', 'module_key' => 'website', 'icon' => 'fas fa-fw fa-quote-left'],
+            ['name' => 'Navigation Menu', 'route' => 'school.website.nav.index', 'module_key' => 'website', 'icon' => 'fas fa-fw fa-bars'],
+            ['name' => 'CBSE Disclosure', 'route' => 'school.website.disclosure.edit', 'module_key' => 'website', 'icon' => 'fas fa-fw fa-clipboard-check'],
+            ['name' => 'Website Templates', 'route' => 'school.website.templates.index', 'module_key' => 'website', 'icon' => 'fas fa-fw fa-magic'],
+            ['name' => 'Design & Settings', 'route' => 'school.website.settings.edit', 'module_key' => 'website', 'icon' => 'fas fa-fw fa-paint-brush'],
+            ['name' => 'Website (Full HTML)', 'route' => 'school.landing-page.index', 'module_key' => 'website', 'icon' => 'fas fa-fw fa-code'],
+
+            // Sibling of Settings & Billing, not a child: backups are what a
+            // school reaches for on their worst day, not a preference.
+            ['name' => 'Backup Management', 'route' => 'school.backups.index', 'icon' => 'fas fa-fw fa-hdd'],
+
             ['name' => 'School Settings', 'route' => 'school.settings.index', 'icon' => 'fas fa-fw fa-cogs'],
             ['name' => 'Custom Fields', 'route' => 'school.custom-fields.index', 'icon' => 'fas fa-fw fa-plus-square'],
             ['name' => 'Roles & Permissions', 'route' => 'school.roles.index', 'icon' => 'fas fa-fw fa-user-shield'],
@@ -239,11 +265,15 @@ class MasterMenuSeeder extends Seeder
     {
         return [
             'MANAGEMENT' => ['items' => [
-                'Front Office' => ['items' => ['Front Office Dashboard' => [], 'Admission Enquiries' => [], 'Visitor Book' => [], 'Complaints' => [], 'Postal Records' => []]],
+                // Above Front Office deliberately: the public site is the top of
+                // the funnel (website → enquiry → admission), and it is the first
+                // thing a prospect looks for in the sidebar.
+                'School Website' => ['items' => ['Website Overview' => [], 'Pages' => [], 'Hero Slides' => [], 'Facilities' => [], 'Testimonials' => [], 'Navigation Menu' => [], 'CBSE Disclosure' => [], 'Website Templates' => [], 'Design & Settings' => [], 'Website (Full HTML)' => []]],
+                'Front Office' => ['items' => ['Front Office Dashboard' => [], 'Admission Enquiries' => [], 'Visitor Book' => [], 'Gate Passes' => [], 'Campus Workers' => [], 'Complaints' => [], 'Postal Records' => []]],
                 'Student Information' => ['items' => ['Student Admission' => [], 'Student List' => [], 'Parents & Guardians' => [], 'Student Attendance' => [], 'Behavior Records' => [], 'Student Categories' => [], 'Disabled Students' => []]],
                 'Academics' => ['items' => ['Classes & Sections' => [], 'Subjects' => [], 'Assign Subjects' => [], 'Assign Class Teacher' => [], 'Class Timetable' => [], 'Promote Students' => []]],
                 'Offline Examinations' => ['items' => ['Exam Dashboard' => [], 'Exam Setup' => ['items' => ['Manage Offline Exams' => [], 'Exam Types' => [], 'Manage Grades' => [], 'Cocurricular Areas' => []]], 'Schedule & Marks Setup' => [], 'Enter Marks' => [], 'Cocurricular Grades' => [], 'Teacher Remarks' => [], 'Marksheet Generation' => ['items' => ['Report Card Setups' => [], 'Generate Marksheet' => []]], 'Uploaded Marksheets' => ['items' => ['Upload Marksheet' => [], 'Manage Uploads' => []]]]],
-                'Online Examinations' => ['items' => ['Manage Online Exams' => [], 'Question Bank' => []]],
+                'Online Examinations' => ['items' => ['Online Exam Dashboard' => [], 'Manage Online Exams' => [], 'Question Bank' => []]],
                 'Study Center' => ['items' => ['Dashboard' => [], 'Manage Syllabus' => [], 'Manage Resources' => [], 'Homework & Assignments' => []]],
                 'Human Resource' => ['items' => ['Staff Directory' => [], 'Staff Attendance' => [], 'Payroll' => [], 'Set Salary' => [], 'Staff ID Card' => [], 'Departments' => [], 'Designations' => [], 'Leave Management' => ['items' => ['Approve Leave Request' => [], 'Apply Leave' => [], 'Leave Types' => []]], 'Manage Staff Loans' => []]],
                 'Finance & Fees' => ['items' => ['Fees Management' => ['items' => ['Collect Fees' => [], 'Search Due Fees' => [], 'Online Transactions' => []]], 'Fees Setup' => ['items' => ['Assign Fees' => [], 'Fee Groups' => [], 'Fees Discount' => [], 'Fee Types' => []]], 'Accounts' => ['items' => ['Income' => [], 'Income Heads' => [], 'Expense' => [], 'Expense Heads' => []]]]],
@@ -259,8 +289,11 @@ class MasterMenuSeeder extends Seeder
             ]],
             'SYSTEM' => ['items' => [
                 'Communicate' => ['items' => ['Notice Board' => [], 'Events & Holidays' => []]],
-                'Certificates' => ['items' => ['Certificate Templates' => [], 'Generate Document' => []]],
+                'Certificates' => ['items' => ['Certificate Templates' => [], 'Certificates & Documents' => []]],
+                // Directly below Certificates: same engine, same template library.
+                'ID Cards' => ['items' => ['Student ID Cards' => [], 'Staff ID Cards' => [], 'Card Designs' => []]],
                 'Settings & Billing' => ['items' => ['School Settings' => [], 'Custom Fields' => [], 'Roles & Permissions' => [], 'Payment Gateway' => [], 'Subscription' => []]],
+                'Backup Management' => [],
             ]],
         ];
     }

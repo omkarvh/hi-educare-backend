@@ -150,8 +150,8 @@
                         </div>
                         <div class="qs-field">
                             <div class="input-group qs-cooldown">
-                                <input type="number" min="0" max="60" class="form-control" name="scan_cooldown_seconds"
-                                       value="{{ $setting->scan_cooldown_seconds ?? 3 }}">
+                                <input type="number" min="1" max="60" class="form-control" name="scan_cooldown_seconds"
+                                       value="{{ max(1, (int) ($setting->scan_cooldown_seconds ?? 3)) }}">
                                 <div class="input-group-append"><span class="input-group-text">seconds</span></div>
                             </div>
                         </div>

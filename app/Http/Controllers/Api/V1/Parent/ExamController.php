@@ -15,6 +15,10 @@ use Carbon\Carbon;
 
 class ExamController extends Controller
 {
+    // convertImagesToBase64() — used by the admit card PDF so dompdf never has to
+    // reach out over the network mid-render.
+    use \App\Traits\HandlesPdfAssets;
+
     /**
      * Verify that the authenticated user (parent or student) owns the requested student.
      * Uses the same email-matching logic as ChildrenController.
@@ -63,14 +67,19 @@ class ExamController extends Controller
             ->whereHas('schedules', function ($query) use ($currentSession) {
                 $query->where('school_class_id', $currentSession->school_class_id);
             })
+            // Honour the exam's declared class scope. No-op until a school
+            // actually scopes an exam, since an undeclared scope means "all".
+            ->visibleToClass($currentSession->school_class_id)
             ->with('admitCardSetting')
             ->latest('start_date')
             ->get();
 
         // Map the data into a clean structure for the Flutter app
         $gate = app(\App\Services\ExamGateService::class);
+        $datesheets = app(\App\Services\DatesheetService::class);
+        $classId = (int) $currentSession->school_class_id;
 
-        $examData = $classExams->map(function ($exam) use ($student, $gate) {
+        $examData = $classExams->map(function ($exam) use ($student, $gate, $datesheets, $classId) {
             // Result restriction overlay (holds / withhold / schedule / fee lock).
             $resultAllowed = $gate->result($student, $exam)->allowed;
 
@@ -91,12 +100,22 @@ class ExamController extends Controller
                     ->first()
                 : null;
 
+            // The datesheet is visible only once the school PUBLISHES it — an
+            // unpublished schedule is a working draft, not an announcement.
+            $datesheet = $datesheets->publicationFor($exam, $classId);
+
             return [
                 'id' => $exam->id,
                 'name' => $exam->name,
                 'start_date' => $exam->start_date->format('d M, Y'),
                 'end_date' => $exam->end_date->format('d M, Y'),
                 'has_schedule' => true, // Since we query based on this, it's always true
+                'datesheet' => $datesheet ? [
+                    'published_at' => optional($datesheet->published_at)->format('d M, Y'),
+                    'revision'     => $datesheet->revision,
+                    'is_revised'   => $datesheet->revision > 1,
+                    'notes'        => $datesheet->notes,
+                ] : null,
                 'admit_card_available' => $admitGate->allowed,
                 'admit_card_reason' => $admitGate->allowed ? null : $admitGate->reason,
                 'report_card' => $reportCardSetup ? [
@@ -113,6 +132,103 @@ class ExamController extends Controller
         });
 
         return response()->json(['data' => $examData]);
+    }
+
+    /**
+     * The published datesheet for the active child's class.
+     *
+     * Reads the SAME derived rows the school panel prints — there is no separate
+     * parent copy of the timetable. What gates it is the publication record: an
+     * exam whose datesheet has not been released returns 404 rather than leaking
+     * a draft schedule the school is still editing.
+     */
+    public function getDatesheet(Request $request, Exam $exam, \App\Services\DatesheetService $datesheets)
+    {
+        $request->validate(['student_id' => 'required|exists:students,id']);
+
+        $student = $this->authorizeStudentAccess($request, ['sessions.academicSession', 'sessions.schoolClass']);
+
+        $currentSession = $student->sessions->firstWhere('academicSession.is_current', true);
+        if (!$currentSession) {
+            return response()->json(['message' => 'Student is not enrolled in the current academic session.'], 404);
+        }
+
+        if ($exam->school_id !== $student->school_id) {
+            abort(404);
+        }
+
+        $classId = (int) $currentSession->school_class_id;
+        $publication = $datesheets->publicationFor($exam, $classId);
+
+        if (!$publication) {
+            return response()->json(['message' => 'The datesheet for this exam has not been published yet.'], 404);
+        }
+
+        $rows = $datesheets->rows($exam, $classId)->map(fn ($item) => [
+            'date'         => optional($item->exam_date)->format('d M, Y'),
+            'day'          => optional($item->exam_date)->format('l'),
+            'subject_name' => $item->subject->name ?? 'N/A',
+            'subject_code' => $item->subject->subject_code ?? '',
+            'start_time'   => $item->start_time ? Carbon::parse($item->start_time)->format('h:i A') : null,
+            'end_time'     => $item->end_time ? Carbon::parse($item->end_time)->format('h:i A') : null,
+            'room'         => $item->room_number,
+        ])->values();
+
+        return response()->json(['data' => [
+            'exam_name'    => $exam->name,
+            'class_name'   => $currentSession->schoolClass->name ?? '',
+            'published_at' => optional($publication->published_at)->format('d M, Y'),
+            'revision'     => $publication->revision,
+            'is_revised'   => $publication->revision > 1,
+            'notes'        => $publication->notes,
+            'schedule'     => $rows,
+        ]]);
+    }
+
+    /**
+     * Stream the datesheet PDF for the active child's class.
+     *
+     * Prefers the exact file stored at publish time, so a parent downloads the
+     * document the school actually released — not a re-render that may have
+     * drifted if someone edited the schedule afterwards. Falls back to rendering
+     * on the fly only when that file is missing (storage failure at publish).
+     */
+    public function downloadDatesheetPdf(Request $request, Exam $exam, \App\Services\DatesheetService $datesheets)
+    {
+        $request->validate(['student_id' => 'required|exists:students,id']);
+
+        $student = $this->authorizeStudentAccess($request, ['sessions.academicSession']);
+
+        $currentSession = $student->sessions->firstWhere('academicSession.is_current', true);
+        if (!$currentSession) {
+            return response()->json(['message' => 'Student is not enrolled in the current academic session.'], 404);
+        }
+
+        if ($exam->school_id !== $student->school_id) {
+            abort(404);
+        }
+
+        $classId = (int) $currentSession->school_class_id;
+        $publication = $datesheets->publicationFor($exam, $classId);
+
+        if (!$publication) {
+            return response()->json(['message' => 'The datesheet for this exam has not been published yet.'], 404);
+        }
+
+        $headers = [
+            'Content-Type'        => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="datesheet-' . $exam->id . '.pdf"',
+        ];
+
+        if ($publication->pdf_path) {
+            $disk = Storage::disk(\App\Support\Media::existingDiskName($publication->pdf_path));
+
+            if ($disk->exists($publication->pdf_path)) {
+                return response($disk->get($publication->pdf_path), 200, $headers);
+            }
+        }
+
+        return response($datesheets->renderPdf($exam, $publication->school_class_id), 200, $headers);
     }
 
     /**
@@ -290,7 +406,8 @@ class ExamController extends Controller
         }
 
         $schedule = $exam->schedules()
-            ->with('subject:id,name,subject_code')
+            // `type` is needed so elective papers can be told from compulsory ones.
+            ->with('subject:id,name,subject_code,type')
             ->where('school_class_id', $currentSession->school_class_id)
             ->orderBy('exam_date')
             ->orderBy('start_time')
@@ -300,14 +417,40 @@ class ExamController extends Controller
             return response()->json(['message' => 'Exam schedule not found for this class.'], 404);
         }
 
-        $pdf = Pdf::loadView('parent.exams.admit_card_pdf', [
-            'student'     => $student,
-            'exam'        => $exam,
-            'schedule'    => $schedule,
-            'setting'     => $exam->admitCardSetting,
-            'className'   => $currentSession->schoolClass->name ?? 'N/A',
-            'sectionName' => $currentSession->section->name ?? 'N/A',
-        ])->setPaper('a4', 'portrait')->setOption('isRemoteEnabled', true);
+        $setting = $exam->admitCardSetting;
+
+        // The school's own admit card design — the same one the office prints and
+        // the parent portal shows. The app used to carry a third, stripped-down
+        // hard-coded copy that had already drifted from the other two.
+        $template = app(\App\Services\AdmitCardFallbackService::class)
+            ->resolveTemplate($student->school, $setting);
+
+        $renderer = app(\App\Services\AdmitCardRenderer::class);
+
+        // Only the papers this child actually sits — electives they didn't choose
+        // must not appear on the app's admit card either.
+        $schedule = $renderer->scheduleForStudent($student, $schedule, $currentSession->academic_session_id);
+
+        $card = $renderer->render(
+            $template->content,
+            $student,
+            $exam,
+            $setting,
+            $schedule,
+            [
+                'class_name'   => $currentSession->schoolClass->name ?? null,
+                'section_name' => $currentSession->section->name ?? null,
+            ]
+        );
+
+        // Inline every image before handing the HTML to dompdf: a remote fetch
+        // mid-render is slow at best and hangs the request at worst.
+        $card = $this->convertImagesToBase64($card);
+
+        $pdf = Pdf::loadView('school.exams.admit_cards.pdf', [
+            'cards' => [$card],
+            'title' => 'Admit Card - ' . $exam->name,
+        ])->setPaper('a4', 'portrait');
 
         return $pdf->stream('admit-card-' . $exam->id . '.pdf');
     }

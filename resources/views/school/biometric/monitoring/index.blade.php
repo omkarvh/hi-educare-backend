@@ -2,16 +2,11 @@
 
 @section('title', 'Monitoring Logs - Face Detection Surveillance')
 
-@section('content_header')
-    <div class="d-flex justify-content-between align-items-center">
-        <h1 class="mb-0"><i class="fas fa-shield-alt text-warning mr-2"></i> Monitoring Logs</h1>
-        <a href="{{ route('school.biometric.devices.index') }}" class="btn btn-default btn-sm">
-            <i class="fas fa-arrow-left mr-1"></i> Back to Devices
-        </a>
-    </div>
-@stop
+@section('content_header')@stop
 
 @section('content')
+{{-- "Back to Devices" is redundant now that every page carries the module tabs. --}}
+@include('school.biometric._header', ['activeTab' => 'monitoring'])
 
     {{-- Filters --}}
     <div class="card card-outline card-info collapsed-card">

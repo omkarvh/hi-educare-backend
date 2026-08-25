@@ -25,7 +25,7 @@ class ExamResultAnalyticsController extends Controller
             ->forSession(\App\Support\AcademicContext::effectiveId())
             ->latest()
             ->get();
-        $classes  = SchoolClass::all();
+        $classes  = SchoolClass::orderedByLevel()->get();
         $sections = collect();
         $data     = null;
 

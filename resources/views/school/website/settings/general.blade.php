@@ -10,11 +10,11 @@
 @section('content_header')
     <div class="swb-page-head d-flex justify-content-between align-items-center">
         <div><h1><i class="fas fa-cog mr-2" style="color:var(--tpl-primary)"></i> Website Settings</h1></div>
-        <a href="{{ route('school.website.dashboard') }}" class="btn swb-btn-ghost"><i class="fas fa-arrow-left"></i> Dashboard</a>
     </div>
 @stop
 
 @section('content')
+    @include('school.website._tabs', ['activeTab' => 'settings'])
     @include('school.website._flash')
 
     <form action="{{ route('school.website.settings.update') }}" method="POST" enctype="multipart/form-data">

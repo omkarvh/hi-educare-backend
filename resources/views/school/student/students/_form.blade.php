@@ -179,6 +179,57 @@
         transition: opacity 0.15s ease-in-out;
     }
 
+    /* ── Server-side validation feedback ── */
+    /* Own class rather than Bootstrap's .invalid-feedback: that one only renders
+       as a sibling of the .is-invalid control, which breaks for fields wrapped in
+       an .input-group (Admission No, Roll No) and for Select2-backed selects. */
+    .pw-field-error {
+        font-size: 0.85rem;
+        font-weight: 500;
+        color: #dc3545;
+        margin-top: 0.3rem;
+    }
+    .form-group.pw-invalid .select2-container--bootstrap4 .select2-selection {
+        border-color: #dc3545;
+    }
+    /* ── Live field check (AJAX) ── */
+    .pw-live-feedback {
+        font-size: 0.85rem;
+        margin-top: 0.35rem;
+        line-height: 1.45;
+    }
+    .pw-live-feedback.is-checking { color: #6c757d; }
+    .pw-live-feedback.is-ok       { color: #28a745; font-weight: 500; }
+    .pw-live-feedback.is-taken    { color: #dc3545; font-weight: 500; }
+    .pw-live-feedback.is-warn     { color: #b8860b; font-weight: 500; }
+    .pw-live-feedback.is-info {
+        color: #0c5460;
+        background: #eaf8fb;
+        border: 1px solid #bee5eb;
+        border-left: 4px solid #17a2b8;
+        border-radius: 4px;
+        padding: 10px 12px;
+        font-weight: 400;
+    }
+    .pw-live-feedback .pw-live-action {
+        margin-top: 0.5rem;
+        display: inline-block;
+    }
+    .form-group.pw-live-taken .form-control { border-color: #dc3545; }
+    .form-group.pw-live-warn .form-control  { border-color: #ffc107; }
+    .form-group.pw-live-ok .form-control    { border-color: #28a745; }
+
+    .nav-pills-custom .nav-link .pw-tab-error-count {
+        float: right;
+        background: #dc3545;
+        color: #fff;
+        border-radius: 10px;
+        font-size: 0.72rem;
+        font-weight: 700;
+        padding: 1px 8px;
+        margin-top: 2px;
+    }
+
     /* ── Wizard Action Bar (consistent bottom bar) ── */
     .wizard-actions {
         display: flex;
@@ -225,7 +276,7 @@
                             <div class="col-md-4 form-group">
                                 <label>Admission No <span class="text-danger">*</span></label>
                                 <div class="input-group">
-                                    <input type="text" name="admission_no" id="admission_no" class="form-control" value="{{ old('admission_no', $student->admission_no ?? '') }}" required>
+                                    <input type="text" name="admission_no" id="admission_no" class="form-control" value="{{ old('admission_no', $student->admission_no ?? '') }}" data-live-check="admission_no" required>
                                     @if(!isset($student))
                                     <div class="input-group-append">
                                         <button class="btn tpl-btn-ghost btn-sm" type="button" id="btn-generate-admission" title="Auto Generate"><i class="fas fa-magic"></i> Auto</button>
@@ -236,7 +287,7 @@
                             <div class="col-md-4 form-group">
                                 <label>Roll Number <span class="text-danger">*</span></label>
                                 <div class="input-group">
-                                    <input type="text" name="roll_no" id="roll_no" class="form-control" value="{{ old('roll_no', $student->roll_no ?? '') }}" required>
+                                    <input type="text" name="roll_no" id="roll_no" class="form-control" value="{{ old('roll_no', $student->roll_no ?? '') }}" data-live-check="roll_no" required>
                                     <div class="input-group-append">
                                         <button class="btn tpl-btn-ghost btn-sm" type="button" id="btn-generate-roll" title="Auto Generate"><i class="fas fa-magic"></i> Auto</button>
                                     </div>
@@ -277,7 +328,7 @@
                             </div>
                             <div class="col-md-4 form-group">
                                 <label>Biometric ID</label>
-                                <input type="text" name="biometric_id" class="form-control" value="{{ old('biometric_id', $student->biometric_id ?? '') }}" placeholder="Device User ID">
+                                <input type="text" name="biometric_id" id="biometric_id" class="form-control" value="{{ old('biometric_id', $student->biometric_id ?? '') }}" placeholder="Device User ID" data-live-check="biometric_id">
                             </div>
                         </div>
 
@@ -311,7 +362,7 @@
                         <div class="row">
                             <div class="col-md-4 form-group">
                                 <label>First Name <span class="text-danger">*</span></label>
-                                <input type="text" name="first_name" class="form-control" value="{{ old('first_name', $student->first_name ?? '') }}" placeholder="Enter first name" required>
+                                <input type="text" name="first_name" id="first_name" class="form-control" value="{{ old('first_name', $student->first_name ?? '') }}" placeholder="Enter first name" required>
                             </div>
                             <div class="col-md-4 form-group">
                                 <label>Middle Name</label>
@@ -319,7 +370,7 @@
                             </div>
                             <div class="col-md-4 form-group">
                                 <label>Last Name</label>
-                                <input type="text" name="last_name" class="form-control" value="{{ old('last_name', $student->last_name ?? '') }}" placeholder="Last name">
+                                <input type="text" name="last_name" id="last_name" class="form-control" value="{{ old('last_name', $student->last_name ?? '') }}" placeholder="Last name">
                             </div>
                         </div>
 
@@ -334,7 +385,7 @@
                             </div>
                             <div class="col-md-3 form-group">
                                 <label>Date of Birth <span class="text-danger">*</span></label>
-                                <input type="date" name="date_of_birth" class="form-control" value="{{ old('date_of_birth', isset($student) ? $student->date_of_birth->format('Y-m-d') : '') }}" required>
+                                <input type="date" name="date_of_birth" id="date_of_birth" class="form-control" value="{{ old('date_of_birth', isset($student) ? $student->date_of_birth->format('Y-m-d') : '') }}" data-live-check="duplicate_student" required>
                             </div>
                             <div class="col-md-3 form-group">
                                 <label>Category</label>
@@ -428,7 +479,7 @@
                             </div>
                             <div class="col-md-6 form-group">
                                 <label>Student Email (Optional Login)</label>
-                                <input type="text" name="student_email" class="form-control" value="{{ old('student_email', $student->student_email ?? ($student->user->email ?? '')) }}">
+                                <input type="text" name="student_email" id="student_email" class="form-control" value="{{ old('student_email', $student->student_email ?? ($student->user->email ?? '')) }}" data-live-check="student_email">
                             </div>
                         </div>
 
@@ -437,6 +488,10 @@
                                 <div class="col-md-6 form-group mb-0">
                                     <label>@isset($student) Update @else Student @endisset Photo</label>
                                     <x-adminlte-input-file name="photo" id="photo_upload" igroup-size="sm" placeholder="Choose a photo..." accept="image/*" />
+                                    <button type="button" class="btn btn-sm tpl-btn-ghost mt-2 js-webcam-open"
+                                            data-target="photo_upload" data-title="Student Photo" data-filename="student-photo">
+                                        <i class="fas fa-camera mr-1"></i> Take with Webcam
+                                    </button>
                                 </div>
                                 <div class="col-md-6 text-center">
                                     <div id="photo_preview_container">
@@ -471,12 +526,16 @@
                         <div class="alert alert-info border shadow-sm">
                             <div class="form-group mb-0">
                                 <label class="mb-2">Parent Account Options</label>
+                                {{-- old() must win here: without it a failed submit flips the choice
+                                     back to the default, hides the father/mother block the admin just
+                                     filled, and reads as "my input was erased". --}}
+                                @php $parentType = old('parent_type', isset($student) ? 'current' : 'existing'); @endphp
                                 @if(!isset($student))
-                                    <div class="form-check mb-1"><input class="form-check-input" type="radio" name="parent_type" id="parent_new" value="new"><label class="form-check-label font-weight-bold" for="parent_new">Create New Parent Account</label></div>
-                                    <div class="form-check"><input class="form-check-input" type="radio" name="parent_type" id="parent_existing" value="existing" checked><label class="form-check-label font-weight-bold" for="parent_existing">Link to Existing Parent Account</label></div>
+                                    <div class="form-check mb-1"><input class="form-check-input" type="radio" name="parent_type" id="parent_new" value="new" {{ $parentType === 'new' ? 'checked' : '' }}><label class="form-check-label font-weight-bold" for="parent_new">Create New Parent Account</label></div>
+                                    <div class="form-check"><input class="form-check-input" type="radio" name="parent_type" id="parent_existing" value="existing" {{ $parentType === 'existing' ? 'checked' : '' }}><label class="form-check-label font-weight-bold" for="parent_existing">Link to Existing Parent Account</label></div>
                                 @else
-                                    <div class="form-check mb-1"><input class="form-check-input" type="radio" name="parent_type" id="parent_current" value="current" checked><label class="form-check-label font-weight-bold" for="parent_current">Keep Current Parent Details</label></div>
-                                    <div class="form-check"><input class="form-check-input" type="radio" name="parent_type" id="parent_existing" value="existing"><label class="form-check-label font-weight-bold" for="parent_existing">Link to Existing Parent Account (Sibling)</label></div>
+                                    <div class="form-check mb-1"><input class="form-check-input" type="radio" name="parent_type" id="parent_current" value="current" {{ $parentType !== 'existing' ? 'checked' : '' }}><label class="form-check-label font-weight-bold" for="parent_current">Keep Current Parent Details</label></div>
+                                    <div class="form-check"><input class="form-check-input" type="radio" name="parent_type" id="parent_existing" value="existing" {{ $parentType === 'existing' ? 'checked' : '' }}><label class="form-check-label font-weight-bold" for="parent_existing">Link to Existing Parent Account (Sibling)</label></div>
                                 @endif
                             </div>
                         </div>
@@ -484,7 +543,23 @@
                         <div id="existing_parent_section" style="display: none;" class="mb-4 bg-light p-3 border rounded">
                             <div class="form-group mb-0">
                                 <label>Search Existing Parent <span class="text-danger">*</span></label>
-                                <select name="existing_parent_id" id="existing_parent_selector" class="form-control" style="width: 100%;"></select>
+                                {{-- The Select2 is AJAX-fed and starts empty, so a previously chosen
+                                     parent has to be re-rendered server-side or it vanishes on a
+                                     failed submit. School-scoped so it can never surface another
+                                     tenant's parent. --}}
+                                @php
+                                    $oldParentId = old('existing_parent_id');
+                                    $oldParent = $oldParentId
+                                        ? \App\Models\User::where('school_id', auth()->user()->school_id)
+                                            ->where('user_type', 'parent')
+                                            ->find($oldParentId)
+                                        : null;
+                                @endphp
+                                <select name="existing_parent_id" id="existing_parent_selector" class="form-control" style="width: 100%;">
+                                    @if($oldParent)
+                                        <option value="{{ $oldParent->id }}" selected>{{ $oldParent->name }} ({{ $oldParent->email }})</option>
+                                    @endif
+                                </select>
                                 @if(isset($student))
                                 <small class="text-primary mt-2 d-block"><i class="fas fa-info-circle"></i> Selecting an existing parent will overwrite this student's current parent/guardian details to match the sibling.</small>
                                 @endif
@@ -512,7 +587,7 @@
                                 </div>
                                 <div class="col-md-4 form-group">
                                     <label>Father Phone <span class="text-danger">*</span></label>
-                                    <input type="text" name="father_phone" id="father_phone" class="form-control" value="{{ old('father_phone', $student->father_phone ?? '') }}" required>
+                                    <input type="text" name="father_phone" id="father_phone" class="form-control" value="{{ old('father_phone', $student->father_phone ?? '') }}" data-live-check="parent_phone" required>
                                 </div>
                             </div>
                             <div class="row">
@@ -538,6 +613,10 @@
                                     <div class="col-md-6 form-group mb-0">
                                         <label>Father Photo</label>
                                         <x-adminlte-input-file name="father_photo" id="father_photo_upload" igroup-size="sm" placeholder="Choose photo..." accept="image/*" />
+                                        <button type="button" class="btn btn-sm tpl-btn-ghost mt-2 js-webcam-open"
+                                                data-target="father_photo_upload" data-title="Father Photo" data-filename="father-photo">
+                                            <i class="fas fa-camera mr-1"></i> Take with Webcam
+                                        </button>
                                     </div>
                                     <div class="col-md-6 text-center">
                                         <div id="father_photo_preview_container">
@@ -568,7 +647,7 @@
                                 </div>
                                 <div class="col-md-4 form-group">
                                     <label>Mother Phone</label>
-                                    <input type="text" name="mother_phone" id="mother_phone" class="form-control" value="{{ old('mother_phone', $student->mother_phone ?? '') }}">
+                                    <input type="text" name="mother_phone" id="mother_phone" class="form-control" value="{{ old('mother_phone', $student->mother_phone ?? '') }}" data-live-check="parent_phone">
                                 </div>
                             </div>
                             <div class="row">
@@ -590,6 +669,10 @@
                                     <div class="col-md-6 form-group mb-0">
                                         <label>Mother Photo</label>
                                         <x-adminlte-input-file name="mother_photo" id="mother_photo_upload" igroup-size="sm" placeholder="Choose photo..." accept="image/*" />
+                                        <button type="button" class="btn btn-sm tpl-btn-ghost mt-2 js-webcam-open"
+                                                data-target="mother_photo_upload" data-title="Mother Photo" data-filename="mother-photo">
+                                            <i class="fas fa-camera mr-1"></i> Take with Webcam
+                                        </button>
                                     </div>
                                     <div class="col-md-6 text-center">
                                         <div id="mother_photo_preview_container">
@@ -610,7 +693,7 @@
                             {{-- Other Guardian --}}
                             <div class="form-group bg-light p-3 border rounded">
                                 <label>Parent Account Login Email</label>
-                                <input type="email" name="parent_email" class="form-control" value="{{ old('parent_email', $student->parent_email ?? '') }}">
+                                <input type="email" name="parent_email" id="parent_email" class="form-control" value="{{ old('parent_email', $student->parent_email ?? '') }}" data-live-check="parent_email">
                                 <small class="text-muted">Used for the Parent Portal Login.</small>
                             </div>
 
@@ -840,7 +923,10 @@
                         {{-- Wizard Actions - FINAL --}}
                         <div class="wizard-actions">
                             <button type="button" class="btn btn-light btn-prev px-4 border"><i class="fas fa-arrow-left mr-1"></i> Previous</button>
-                            <button type="button" class="btn btn-success px-5 shadow-sm font-weight-bold" id="final-submit-btn">
+                            {{-- $limitReached is only defined on create; the plan cap is enforced
+                                 inside the admission transaction, so block the click up front. --}}
+                            <button type="button" class="btn btn-success px-5 shadow-sm font-weight-bold" id="final-submit-btn"
+                                    @if(!empty($limitReached)) disabled title="Student limit reached for your plan" @endif>
                                 @isset($student) <i class="fas fa-save mr-1"></i> Update Student @else <i class="fas fa-check-circle mr-1"></i> Admit Student @endisset
                             </button>
                         </div>
@@ -855,6 +941,55 @@
 <!-- Hidden actual submit button. The wizard handles the click -->
 <div class="d-none">
     <button type="submit" id="real-submit-btn">Submit</button>
+</div>
+
+{{-- ==========================================================
+     Webcam capture — shared by the student / father / mother
+     photo fields. The capture is written straight into the
+     matching file input, so it travels through exactly the same
+     validation and upload path as a chosen file; nothing about
+     the server side changes.
+     ========================================================== --}}
+<div class="modal fade" id="webcamModal" tabindex="-1" role="dialog" aria-labelledby="webcamModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg" role="document">
+        <div class="modal-content">
+            <div class="modal-header text-white" style="background: var(--tpl-primary);">
+                <h5 class="modal-title" id="webcamModalLabel"><i class="fas fa-camera mr-2"></i> Take Photo</h5>
+                <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <div class="modal-body">
+                <div id="webcam-error" class="alert alert-warning d-none"></div>
+
+                <div id="webcam-stage" class="text-center bg-dark rounded" style="overflow: hidden;">
+                    {{-- Mirrored live view: an un-mirrored self-view is disorienting to
+                         sit in front of. The capture itself is NOT mirrored, so the
+                         saved photo reads the right way round. --}}
+                    <video id="webcam-video" autoplay playsinline muted
+                           style="max-width: 100%; max-height: 60vh; transform: scaleX(-1);"></video>
+                    <img id="webcam-still" alt="Captured photo" class="d-none" style="max-width: 100%; max-height: 60vh;">
+                </div>
+
+                <div class="form-group mt-3 mb-0 d-none" id="webcam-device-wrap">
+                    <label class="small text-muted mb-1">Camera</label>
+                    <select id="webcam-device" class="form-control form-control-sm"></select>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-light border d-none" id="webcam-retake">
+                    <i class="fas fa-redo mr-1"></i> Retake
+                </button>
+                <button type="button" class="btn tpl-btn-primary" id="webcam-capture">
+                    <i class="fas fa-camera mr-1"></i> Capture
+                </button>
+                <button type="button" class="btn btn-success d-none" id="webcam-use">
+                    <i class="fas fa-check mr-1"></i> Use This Photo
+                </button>
+            </div>
+        </div>
+    </div>
 </div>
 
 <script>
@@ -937,6 +1072,202 @@
         });
     }
 
+    // ==========================================
+    // Webcam capture
+    // ==========================================
+    // The captured frame is written into the file input the button points at, so
+    // it goes through the same size/type validation, the same preview, and the
+    // same multipart upload as a file the admin picked from disk. No new
+    // endpoint, no base64 field, nothing new on the server.
+    (function() {
+        var stream = null;
+        var targetInputId = null;
+        var fileBaseName = 'photo';
+        var capturedBlob = null;
+
+        // Long edge of the saved image. A 720p frame at this size lands around
+        // 100-200 KB as JPEG — comfortably inside the 2 MB server limit.
+        var MAX_EDGE = 800;
+
+        function el(id) { return document.getElementById(id); }
+
+        function showError(message) {
+            var box = el('webcam-error');
+            box.textContent = message;
+            box.classList.remove('d-none');
+            el('webcam-stage').classList.add('d-none');
+            el('webcam-capture').classList.add('d-none');
+        }
+
+        function stopStream() {
+            if (!stream) return;
+            stream.getTracks().forEach(function(track) { track.stop(); });
+            stream = null;
+        }
+
+        function resetModal() {
+            capturedBlob = null;
+            el('webcam-error').classList.add('d-none');
+            el('webcam-stage').classList.remove('d-none');
+            el('webcam-video').classList.remove('d-none');
+            el('webcam-still').classList.add('d-none');
+            el('webcam-capture').classList.remove('d-none');
+            el('webcam-retake').classList.add('d-none');
+            el('webcam-use').classList.add('d-none');
+        }
+
+        function start(deviceId) {
+            stopStream();
+
+            var constraints = {
+                video: deviceId
+                    ? { deviceId: { exact: deviceId } }
+                    : { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }
+            };
+
+            return navigator.mediaDevices.getUserMedia(constraints).then(function(media) {
+                stream = media;
+                el('webcam-video').srcObject = media;
+                return listDevices();
+            }).catch(function(error) {
+                // Device labels are only readable after permission is granted, so
+                // these names are all we get to explain a failure.
+                var messages = {
+                    NotAllowedError: 'Camera access was blocked. Allow camera permission for this site in your browser, then try again.',
+                    NotFoundError: 'No camera was found on this computer. Connect one, or choose a photo file instead.',
+                    NotReadableError: 'The camera is already in use by another application. Close it and try again.',
+                    OverconstrainedError: 'That camera could not be started. Pick a different one from the list.'
+                };
+                showError(messages[error.name] || 'The camera could not be started. Please choose a photo file instead.');
+            });
+        }
+
+        /** Offer a picker only when there is an actual choice to make. */
+        function listDevices() {
+            if (!navigator.mediaDevices.enumerateDevices) return;
+
+            return navigator.mediaDevices.enumerateDevices().then(function(devices) {
+                var cameras = devices.filter(function(d) { return d.kind === 'videoinput'; });
+                if (cameras.length < 2) return;
+
+                var select = el('webcam-device');
+                var current = stream && stream.getVideoTracks()[0]
+                    ? stream.getVideoTracks()[0].getSettings().deviceId
+                    : null;
+
+                select.innerHTML = '';
+                cameras.forEach(function(camera, index) {
+                    var option = new Option(camera.label || ('Camera ' + (index + 1)), camera.deviceId);
+                    if (camera.deviceId === current) option.selected = true;
+                    select.add(option);
+                });
+
+                el('webcam-device-wrap').classList.remove('d-none');
+            });
+        }
+
+        function capture() {
+            var video = el('webcam-video');
+            if (!video.videoWidth) return;
+
+            var scale = Math.min(1, MAX_EDGE / Math.max(video.videoWidth, video.videoHeight));
+            var canvas = document.createElement('canvas');
+            canvas.width = Math.round(video.videoWidth * scale);
+            canvas.height = Math.round(video.videoHeight * scale);
+
+            // Drawn un-mirrored on purpose — the preview is flipped for comfort,
+            // but an ID photo with reversed text on a uniform badge is wrong.
+            canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+
+            el('webcam-still').src = canvas.toDataURL('image/jpeg', 0.9);
+            el('webcam-still').classList.remove('d-none');
+            el('webcam-video').classList.add('d-none');
+            el('webcam-capture').classList.add('d-none');
+            el('webcam-retake').classList.remove('d-none');
+            el('webcam-use').classList.remove('d-none');
+
+            // toBlob is async — keep "Use This Photo" disabled until the file
+            // actually exists, so an eager click can't quietly do nothing.
+            el('webcam-use').disabled = true;
+            canvas.toBlob(function(blob) {
+                capturedBlob = blob;
+                el('webcam-use').disabled = false;
+            }, 'image/jpeg', 0.9);
+        }
+
+        function useCapture() {
+            var input = el(targetInputId);
+            if (!capturedBlob || !input) return;
+
+            var file = new File([capturedBlob], fileBaseName + '-' + Date.now() + '.jpg', {
+                type: 'image/jpeg',
+                lastModified: Date.now()
+            });
+
+            // DataTransfer is the only way to put a File into an <input type=file>.
+            var transfer = new DataTransfer();
+            transfer.items.add(file);
+            input.files = transfer.files;
+
+            // AdminLTE's custom file input shows the name from its own label.
+            var label = input.closest('.input-group')
+                ? input.closest('.input-group').querySelector('.custom-file-label')
+                : null;
+            if (label) label.textContent = file.name;
+
+            // Hand off to the existing validation + preview binding.
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+
+            $('#webcamModal').modal('hide');
+        }
+
+        document.addEventListener('DOMContentLoaded', function() {
+            var supported = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+
+            document.querySelectorAll('.js-webcam-open').forEach(function(button) {
+                if (!supported) {
+                    // getUserMedia needs a secure context — https, or localhost in
+                    // development. Say why rather than showing a button that
+                    // silently does nothing.
+                    button.disabled = true;
+                    button.title = window.isSecureContext
+                        ? 'This browser does not support camera capture.'
+                        : 'Camera capture needs a secure (https) connection.';
+                    return;
+                }
+
+                button.addEventListener('click', function() {
+                    targetInputId = button.getAttribute('data-target');
+                    fileBaseName = button.getAttribute('data-filename') || 'photo';
+                    el('webcamModalLabel').innerHTML = '<i class="fas fa-camera mr-2"></i>';
+                    el('webcamModalLabel').append(button.getAttribute('data-title') || 'Take Photo');
+
+                    resetModal();
+                    $('#webcamModal').modal('show');
+                    start(null);
+                });
+            });
+
+            if (!supported) return;
+
+            el('webcam-capture').addEventListener('click', capture);
+            el('webcam-use').addEventListener('click', useCapture);
+            el('webcam-retake').addEventListener('click', resetModal);
+            el('webcam-device').addEventListener('change', function() {
+                resetModal();
+                start(this.value);
+            });
+
+            // Releasing the camera when the dialog closes is not optional — the
+            // light staying on after "Cancel" reads as the app spying.
+            $('#webcamModal').on('hidden.bs.modal', function() {
+                stopStream();
+                el('webcam-video').srcObject = null;
+                capturedBlob = null;
+            });
+        });
+    })();
+
     document.addEventListener('DOMContentLoaded', function() {
         // Initialize Previews
         bindPhotoPreview('photo_upload', 'photo_preview');
@@ -972,7 +1303,21 @@
                 }
             });
 
-            if (isValid && index < steps.length - 1) {
+            if (!isValid) return;
+
+            // Don't let a known-blocking field scroll off behind the admin — a
+            // taken admission number found on step 1 has to be dealt with there.
+            var $blockedHere = currentPane.find('[data-live-check]').filter(function() {
+                var key = $(this).attr('id') || $(this).attr('name');
+                return window.pwFieldState[key] === 'taken' && isFieldActive($(this));
+            }).first();
+
+            if ($blockedHere.length) {
+                goToField($blockedHere);
+                return;
+            }
+
+            if (index < steps.length - 1) {
                 $(steps[index + 1]).tab('show');
                 updateProgress(index + 1);
                 $('html, body').animate({ scrollTop: $(".content-header").offset().top }, 300);
@@ -1046,9 +1391,525 @@
                 return false;
             }
 
-            // If ALL fields are valid, trigger the real submit button
-            $('#real-submit-btn').click();
+            // Native constraints pass — now the live checks get their say. The
+            // admin has been filling five steps, so values that were free when
+            // they were typed may have been taken by another admin since:
+            // re-run the volatile ones and only submit on a clean answer.
+            var $btn = $(this);
+            var originalHtml = $btn.html();
+            $btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin mr-1"></i> Checking…');
+
+            revalidateVolatileFields().always(function() {
+                $btn.prop('disabled', false).html(originalHtml);
+
+                var $blocked = firstBlockedField();
+                if ($blocked) {
+                    goToField($blocked);
+                    return;
+                }
+
+                submitForm($btn, originalHtml);
+            });
         });
+
+        /**
+         * Post the form over fetch so a rejected submit never navigates away.
+         *
+         * A redirect-back loses every uploaded file — browsers cannot restore a
+         * file input — so an error on step 5 used to mean re-attaching the photo
+         * and every document. Staying on the page keeps the uploads, the tab
+         * position and the scroll intact; only the messages change.
+         */
+        function submitForm($btn, originalHtml) {
+            var form = $btn.closest('form')[0];
+            var formData = new FormData(form);
+
+            $btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin mr-1"></i> Saving…');
+
+            fetch(form.action, {
+                method: 'POST',
+                body: formData,
+                credentials: 'same-origin',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest'
+                }
+            }).then(function(response) {
+                return response.json()
+                    .catch(function() { return {}; })
+                    .then(function(payload) { return { status: response.status, payload: payload }; });
+            }).then(function(result) {
+                if (result.status >= 200 && result.status < 300 && result.payload.redirect) {
+                    // Success still goes through the normal redirect + flash.
+                    window.location = result.payload.redirect;
+                    return;
+                }
+
+                $btn.prop('disabled', false).html(originalHtml);
+
+                if (result.status === 422) {
+                    applyServerErrors(result.payload.errors || {}, result.payload.message);
+                    return;
+                }
+
+                if (result.status === 419) {
+                    // Session expired — a reload is the only honest fix, and the
+                    // admin must be told before their work disappears.
+                    showFormAlert('Your session expired. Open this page again in a new tab and re-enter the admission — this tab can no longer save.');
+                    return;
+                }
+
+                showFormAlert(result.payload.message || 'Could not save. Please try again.');
+            }).catch(function() {
+                // Network or CORS failure: fall back to a normal submit rather
+                // than leaving the admin with a dead button.
+                $btn.prop('disabled', false).html(originalHtml);
+                $('#real-submit-btn').click();
+            });
+        }
+
+        /** Paint a 422 onto the fields, exactly like a redirect-back used to. */
+        function applyServerErrors(errors, message) {
+            $('.pw-field-error').remove();
+            $('.is-invalid').removeClass('is-invalid');
+            $('.pw-invalid').removeClass('pw-invalid');
+
+            var fields = Object.keys(errors);
+
+            fields.forEach(function(field) {
+                markFieldInvalid(field, errors[field][0]);
+            });
+
+            renderErrorSummary(errors, message);
+            refreshTabBadges();
+
+            var $first = $('.is-invalid').first();
+            if ($first.length) {
+                goToField($first);
+            } else {
+                showFormAlert(message || 'Could not save. Please try again.');
+            }
+        }
+
+        /** Rebuild the top-of-page summary so its links keep working. */
+        function renderErrorSummary(errors, message) {
+            var $summary = $('#student-form-errors');
+            if (!$summary.length) {
+                $summary = $('<div class="alert alert-danger shadow-sm" id="student-form-errors"></div>')
+                    .insertBefore($('#final-submit-btn').closest('form'));
+            }
+
+            var count = 0;
+            Object.keys(errors).forEach(function(field) { count += errors[field].length; });
+
+            $('#student-form-alert').hide();
+            $summary.empty().show();
+            $('<p class="mb-2"><strong></strong></p>').find('strong')
+                .html('<i class="fas fa-exclamation-triangle mr-1"></i>')
+                .append(document.createTextNode(
+                    count
+                        ? 'Please fix ' + count + ' ' + (count === 1 ? 'problem' : 'problems') + ' below — nothing has been saved yet.'
+                        : (message || 'Nothing has been saved yet.')
+                ))
+                .end().appendTo($summary);
+
+            var $list = $('<ul class="mb-0 pl-3"></ul>').appendTo($summary);
+            Object.keys(errors).forEach(function(field) {
+                errors[field].forEach(function(text) {
+                    $('<li></li>').append(
+                        $('<a href="javascript:void(0)" class="js-error-jump text-danger font-weight-bold"></a>')
+                            .attr('data-field', field)
+                            .text(text)
+                    ).appendTo($list);
+                });
+            });
+
+            $('html, body').animate({ scrollTop: Math.max($summary.offset().top - 120, 0) }, 300);
+        }
+
+        /** A page-level message for failures that belong to no single field. */
+        function showFormAlert(text) {
+            var $alert = $('#student-form-alert');
+            if (!$alert.length) {
+                $alert = $('<div class="alert alert-danger shadow-sm" id="student-form-alert"></div>')
+                    .insertBefore($('#final-submit-btn').closest('form'));
+            }
+
+            $('#student-form-errors').hide();
+            $alert.empty()
+                .append('<i class="fas fa-exclamation-triangle mr-1"></i>')
+                .append(document.createTextNode(text))
+                .show();
+
+            $('html, body').animate({ scrollTop: Math.max($alert.offset().top - 120, 0) }, 300);
+        }
+
+        // ==========================================
+        // Server-side validation errors → inline, per-field, on the right tab
+        // ==========================================
+        // The submit round-trip re-renders the whole form, so without this the
+        // admin gets a list of messages at the top and has to hunt for the
+        // offending field across five tabs — which always reopen on step 1.
+        var serverErrors = @json($errors->getMessages(), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
+
+        // Laravel error keys are dotted (custom_fields.5, documents.0.file) while
+        // the inputs are bracketed (custom_fields[5]).
+        function fieldSelector(field) {
+            var parts = String(field).split('.');
+            var name = parts.shift();
+            parts.forEach(function(part) { name += '[' + part + ']'; });
+            return '[name="' + name.replace(/"/g, '\\"') + '"]';
+        }
+
+        function markFieldInvalid(field, message) {
+            var $el = $(fieldSelector(field)).first();
+            if (!$el.length) return;
+
+            $el.addClass('is-invalid');
+
+            var $group = $el.closest('.form-group');
+            if (!$group.length) $group = $el.parent();
+            $group.addClass('pw-invalid');
+
+            if (!$group.find('.pw-field-error').length) {
+                // Build with .text() — never concatenate a server string into HTML.
+                var $msg = $('<div class="pw-field-error"></div>').text(message);
+                $msg.prepend('<i class="fas fa-exclamation-circle mr-1"></i>');
+                $group.append($msg);
+            }
+        }
+
+        function goToField($el) {
+            if (!$el || !$el.length) return;
+
+            var $pane = $el.closest('.tab-pane');
+            if ($pane.length) {
+                var $tab = $('#v-pills-tab a[href="#' + $pane.attr('id') + '"]');
+                if ($tab.length && !$tab.hasClass('active')) {
+                    $tab.tab('show');
+                    var index = steps.indexOf('#' + $tab.attr('id'));
+                    if (index !== -1) updateProgress(index);
+                }
+            }
+
+            // Let the tab finish showing before measuring/focusing.
+            setTimeout(function() {
+                if (!$el.is(':visible')) return;
+                $('html, body').animate({ scrollTop: Math.max($el.offset().top - 140, 0) }, 300);
+                $el.trigger('focus');
+            }, 250);
+        }
+
+        if (Object.keys(serverErrors).length) {
+            Object.keys(serverErrors).forEach(function(field) {
+                markFieldInvalid(field, serverErrors[field][0]);
+            });
+
+            // Badge each step with its problem count so an issue on step 3 is
+            // visible from step 1. Live verdicts refresh the same badges.
+            refreshTabBadges();
+
+            // .first() on a class selector returns document order, so this is the
+            // topmost failing field, not just the first key the server sent.
+            goToField($('.is-invalid').first());
+        }
+
+        // Clear the marker as soon as the admin edits the field.
+        $(document).on('input change', '.is-invalid', function() {
+            var $el = $(this);
+            $el.removeClass('is-invalid');
+            $el.closest('.form-group').removeClass('pw-invalid').find('.pw-field-error').remove();
+        });
+
+        // Each line of the error summary jumps to its field.
+        $(document).on('click', '.js-error-jump', function() {
+            goToField($(fieldSelector($(this).attr('data-field'))).first());
+        });
+
+        // ==========================================
+        // Live field checks (AJAX) — see docs/admission-form-live-validation-plan.md
+        // ==========================================
+        // Every verdict comes from the same server-side checker the submit-time
+        // validation uses, so a field that turns green here will be accepted.
+        // window.pwFieldState is read by the submit gate (Phase 2).
+        var liveCheckUrl = '{{ route('school.students.field-check') }}';
+        var ignoreStudentId = '{{ isset($student) ? $student->id : '' }}';
+        var checkTimers = {};
+        var checkRequests = {};
+        window.pwFieldState = {};
+
+        function liveFeedbackEl($input) {
+            var $group = $input.closest('.form-group');
+            if (!$group.length) $group = $input.parent();
+
+            var $el = $group.find('.pw-live-feedback');
+            if (!$el.length) {
+                $el = $('<div class="pw-live-feedback"></div>');
+                $group.append($el);
+            }
+            return $el;
+        }
+
+        // A quiet green confirmation is worth it where the admin is actively
+        // worried about a clash; silence elsewhere (an unknown phone is not news).
+        var okMessages = {
+            admission_no:  'Available',
+            student_email: 'Available',
+            parent_email:  'Available',
+            biometric_id:  'Available',
+            roll_no:       'Not used in this class yet'
+        };
+
+        function renderVerdict($input, verdict) {
+            var $group = $input.closest('.form-group');
+            var $el = liveFeedbackEl($input);
+            var field = $input.attr('data-live-check');
+
+            $group.removeClass('pw-live-ok pw-live-taken pw-live-warn');
+            $el.removeClass('is-checking is-ok is-taken is-warn is-info').empty();
+
+            if (!verdict || verdict.status === 'ok') {
+                if (verdict && okMessages[field] && $.trim($input.val() || '')) {
+                    $el.addClass('is-ok').show()
+                        .html('<i class="fas fa-check-circle mr-1"></i>' + okMessages[field]);
+                    $group.addClass('pw-live-ok');
+                } else {
+                    $el.hide();
+                }
+                refreshTabBadges();
+                return;
+            }
+
+            // A live verdict is fresher than the message the last submit left
+            // behind, and it comes with a fix button — so it replaces it.
+            $group.find('.pw-field-error').remove();
+            $group.removeClass('pw-invalid');
+            $input.removeClass('is-invalid');
+
+            var icons = {
+                taken: 'fa-times-circle',
+                warn:  'fa-exclamation-triangle',
+                info:  'fa-info-circle'
+            };
+
+            $el.addClass('is-' + verdict.status).show();
+            $group.addClass('pw-live-' + verdict.status);
+
+            var $line = $('<div></div>').text(verdict.message || '');
+            $line.prepend('<i class="fas ' + (icons[verdict.status] || 'fa-info-circle') + ' mr-1"></i>');
+            $el.append($line);
+
+            if (verdict.suggestion) {
+                $('<button type="button" class="btn btn-sm tpl-btn-ghost pw-live-action"></button>')
+                    .text(verdict.suggestion.label)
+                    .on('click', function() {
+                        $input.val(verdict.suggestion.value).trigger('input');
+                    })
+                    .appendTo($el);
+            }
+
+            if (verdict.action && verdict.action.type === 'link_sibling') {
+                $('<button type="button" class="btn btn-sm btn-info pw-live-action"></button>')
+                    .html('<i class="fas fa-link mr-1"></i>')
+                    .append(document.createTextNode(verdict.action.label))
+                    .on('click', function() {
+                        linkExistingParent(verdict.action.parent_id, verdict.action.text);
+                    })
+                    .appendTo($el);
+            }
+
+            refreshTabBadges();
+        }
+
+        // Flip the form to "Link to Existing Parent" and preselect that parent.
+        function linkExistingParent(parentId, label) {
+            var $selector = $('#existing_parent_selector');
+            if (!$selector.find('option[value="' + parentId + '"]').length) {
+                $selector.append(new Option(label, parentId, true, true));
+            }
+            $selector.val(String(parentId)).trigger('change');
+
+            $('#parent_existing').prop('checked', true).trigger('change');
+            $('html, body').animate({
+                scrollTop: Math.max($('#existing_parent_section').offset().top - 140, 0)
+            }, 300);
+        }
+
+        // Extra context each check needs beyond its own value.
+        function checkParams(field, $input) {
+            var params = { field: field, value: $input.val() };
+
+            if (ignoreStudentId) params.ignore_student_id = ignoreStudentId;
+
+            if (field === 'admission_no') {
+                params.student_email = $('#student_email').val();
+            } else if (field === 'roll_no') {
+                params.class_id = $('#school_class_id').length
+                    ? $('#school_class_id').val()
+                    : $('input[name="school_class_id"]').val();
+                params.section_id = $('#section_id').length
+                    ? $('#section_id').val()
+                    : $('input[name="section_id"]').val();
+            } else if (field === 'parent_phone') {
+                params.parent_email = $('#parent_email').val();
+                // Only the father's number becomes the parent login (P{digits}),
+                // so a platform-wide clash is meaningless for the mother's.
+                params.derives_login = $input.attr('id') === 'father_phone' ? 1 : 0;
+            } else if (field === 'parent_email') {
+                params.parent_type = $('input[name="parent_type"]:checked').val() || 'new';
+            } else if (field === 'duplicate_student') {
+                params.first_name = $('#first_name').val();
+                params.last_name = $('#last_name').val();
+                params.date_of_birth = $('#date_of_birth').val();
+            }
+
+            return params;
+        }
+
+        function runCheck($input) {
+            var field = $input.attr('data-live-check');
+            // Several inputs share one check (father/mother phone), so key the
+            // state by the input itself, not by the check name.
+            var key = $input.attr('id') || $input.attr('name');
+
+            if (!$.trim($input.val() || '')) {
+                window.pwFieldState[key] = 'ok';
+                renderVerdict($input, null);
+                return $.Deferred().resolve().promise();
+            }
+
+            if (checkRequests[key]) checkRequests[key].abort();
+
+            window.pwFieldState[key] = 'checking';
+            liveFeedbackEl($input)
+                .removeClass('is-ok is-taken is-warn is-info')
+                .addClass('is-checking')
+                .show()
+                .html('<i class="fas fa-spinner fa-spin mr-1"></i>Checking…');
+
+            checkRequests[key] = $.ajax({
+                url: liveCheckUrl,
+                type: 'GET',
+                dataType: 'json',
+                data: checkParams(field, $input),
+                success: function(verdict) {
+                    window.pwFieldState[key] = verdict.status;
+                    renderVerdict($input, verdict);
+                },
+                error: function(xhr, status) {
+                    if (status === 'abort') return;
+                    // A check that cannot run must never block the admin — the
+                    // server still validates on submit.
+                    window.pwFieldState[key] = 'ok';
+                    renderVerdict($input, null);
+                }
+            });
+
+            return checkRequests[key];
+        }
+
+        /**
+         * Will this field actually be submitted?
+         *
+         * NOT `:visible` — every field on a step the admin isn't looking at sits
+         * inside a display:none tab-pane, and those are still very much part of
+         * the submission. The only fields that genuinely drop out are the ones in
+         * a collapsed block, so test those containers by name. (Their own
+         * computed display stays 'block' inside a hidden pane, so this reads the
+         * collapse state and nothing else.)
+         */
+        function isFieldActive($input) {
+            var $collapsible = $input.closest('#new_parent_fields, #existing_parent_section, #other_guardian_details');
+            return !$collapsible.length || $collapsible.css('display') !== 'none';
+        }
+
+        /**
+         * The gate. A field is only blocking when the server said `taken` —
+         * `warn` is advisory by design (a duplicate roll number is legal) and
+         * must never stop an admission.
+         */
+        function firstBlockedField() {
+            var $blocked = null;
+
+            $('[data-live-check]').each(function() {
+                var $input = $(this);
+                var key = $input.attr('id') || $input.attr('name');
+
+                if (window.pwFieldState[key] === 'taken' && isFieldActive($input) && !$blocked) {
+                    $blocked = $input;
+                }
+            });
+
+            return $blocked;
+        }
+
+        /** Re-run the checks whose answer can go stale while the form is open. */
+        function revalidateVolatileFields() {
+            var pending = [];
+
+            ['#admission_no', '#student_email', '#parent_email', '#father_phone'].forEach(function(selector) {
+                var $input = $(selector);
+                if ($input.length && isFieldActive($input) && $.trim($input.val() || '')) {
+                    clearTimeout(checkTimers[$input.attr('id')]);
+                    pending.push(runCheck($input));
+                }
+            });
+
+            // Also wait on anything else still in flight, so a check that was
+            // fired a keystroke before the click still gets to have its say.
+            Object.keys(checkRequests).forEach(function(key) {
+                var request = checkRequests[key];
+                if (request && request.readyState !== 4 && pending.indexOf(request) === -1) {
+                    pending.push(request);
+                }
+            });
+
+            return pending.length ? $.when.apply($, pending) : $.Deferred().resolve().promise();
+        }
+
+        /** Count the problems sitting on each step so none of them stay hidden. */
+        function refreshTabBadges() {
+            $('#v-pills-tab a[data-toggle="pill"]').each(function() {
+                var $tab = $(this);
+                var $pane = $($tab.attr('href'));
+                var count = $pane.find('.is-invalid').length + $pane.find('.pw-live-taken').length;
+
+                $tab.find('.pw-tab-error-count').remove();
+                if (count) {
+                    $tab.append('<span class="pw-tab-error-count">' + count + '</span>');
+                }
+            });
+        }
+
+        function scheduleCheck($input) {
+            var key = $input.attr('id') || $input.attr('name');
+            clearTimeout(checkTimers[key]);
+            checkTimers[key] = setTimeout(function() { runCheck($input); }, 400);
+        }
+
+        $(document).on('input change', '[data-live-check]', function() {
+            scheduleCheck($(this));
+        });
+
+        // Values these checks depend on live in other fields, so re-run when
+        // those change (a roll number is only a duplicate within its class).
+        $(document).on('change', '#school_class_id, #section_id', function() {
+            if ($.trim($('#roll_no').val() || '')) scheduleCheck($('#roll_no'));
+        });
+        $(document).on('input', '#first_name, #last_name', function() {
+            if ($('#date_of_birth').val()) scheduleCheck($('#date_of_birth'));
+        });
+
+        // Sweep the prefilled values only when we came back from a rejected
+        // submit — that is when the admin needs to know what is wrong without
+        // touching anything. A fresh create has nothing filled, and an edit
+        // screen is showing data that already saved once, so sweeping there
+        // would just be several queries per page load for no news.
+        if (Object.keys(serverErrors).length) {
+            $('[data-live-check]').each(function() {
+                if ($.trim($(this).val() || '')) runCheck($(this));
+            });
+        }
 
         // ==========================================
         // Fee Group Search & Select/Deselect All
@@ -1093,7 +1954,8 @@
                 data: { type: 'admission' },
                 success: function(response) {
                     if (response.admission_no) {
-                        $('#admission_no').val(response.admission_no);
+                        // 'input' so the live check re-runs on the generated value.
+                        $('#admission_no').val(response.admission_no).trigger('input');
                     }
                 },
                 error: function() {
@@ -1124,7 +1986,7 @@
                 data: { type: 'roll', class_id: classId, section_id: sectionId },
                 success: function(response) {
                     if (response.roll_no) {
-                        $('#roll_no').val(response.roll_no);
+                        $('#roll_no').val(response.roll_no).trigger('input');
                     }
                 },
                 error: function() {

@@ -378,7 +378,38 @@ class ProcessStudentImport implements ShouldQueue
 
                     // Default Fees
                     if (!empty($this->defaultFeeGroupIds)) {
-                        $student->feeGroups()->syncWithoutDetaching($this->defaultFeeGroupIds);
+                        foreach ($this->defaultFeeGroupIds as $feeGroupId) {
+                            $feeGroup = \App\Models\FeeGroup::with('feeTypes')
+                                ->where('school_id', $schoolId)
+                                ->find($feeGroupId);
+
+                            if (!$feeGroup) {
+                                continue;
+                            }
+
+                            $totalGroupAmount = $feeGroup->feeTypes->sum('pivot.amount');
+
+                            $studentFee = \App\Models\StudentFee::firstOrCreate(
+                                ['student_id' => $student->id, 'fee_group_id' => $feeGroupId],
+                                ['school_id' => $schoolId, 'total_amount' => $totalGroupAmount, 'due_amount' => $totalGroupAmount, 'status' => 'unpaid']
+                            );
+
+                            if ($studentFee->wasRecentlyCreated) {
+                                foreach ($feeGroup->feeTypes as $feeType) {
+                                    \App\Models\StudentFeeItem::create([
+                                        // No authenticated user inside a queued job,
+                                        // so BelongsToSchool cannot fill this in.
+                                        'school_id'      => $schoolId,
+                                        'student_fee_id' => $studentFee->id,
+                                        'fee_type_id'    => $feeType->id,
+                                        'due_date'       => $feeType->pivot->due_date,
+                                        'amount'         => $feeType->pivot->amount,
+                                        'due_amount'     => $feeType->pivot->amount,
+                                        'status'         => 'unpaid',
+                                    ]);
+                                }
+                            }
+                        }
                     }
                 });
 

@@ -19,7 +19,9 @@ class CertificateTemplateController extends Controller
      */
     public function index(): View
     {
-        $templates = Certificate::with('readyTemplate')->latest()->get();
+        // Engagement designs (birthday cards, festival banners) live in the same
+        // table but belong to the Engagement module — never list them here.
+        $templates = Certificate::excludingEngagement()->with('readyTemplate')->latest()->get();
         return view('school.certificates.templates.index', compact('templates'));
     }
 
@@ -29,8 +31,10 @@ class CertificateTemplateController extends Controller
      */
     public function create(Request $request): View
     {
-        // For the category tabs, get aggregate counts (lightweight query)
+        // For the category tabs, get aggregate counts (lightweight query).
+        // Engagement gallery designs are excluded — they have their own picker.
         $categoryCounts = ReadyTemplate::select('category', \DB::raw('count(*) as count'))
+            ->whereNotIn('category', Certificate::ENGAGEMENT_CATEGORIES)
             ->groupBy('category')
             ->pluck('count', 'category');
             
@@ -64,8 +68,9 @@ class CertificateTemplateController extends Controller
         $activeCategory = $request->get('category', 'all');
         $searchQuery = $request->get('search', '');
 
-        // Fetch paginated templates
-        $query = ReadyTemplate::query();
+        // Fetch paginated templates (engagement gallery designs excluded).
+        $query = ReadyTemplate::query()
+            ->whereNotIn('category', Certificate::ENGAGEMENT_CATEGORIES);
 
         if ($activeCategory !== 'all') {
             $query->where('category', $activeCategory);
@@ -95,7 +100,9 @@ class CertificateTemplateController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'content' => 'required|string',
-            'type' => 'required|in:student,staff_id_card,marksheet,fee_receipt',
+            'type' => 'required|in:student,staff_id_card,marksheet,fee_receipt,admit_card',
+            'category' => 'nullable|in:' . implode(',', Certificate::CATEGORIES),
+            'is_exit_document' => 'nullable|boolean',
             'editor_type' => 'nullable|in:' . implode(',', Certificate::EDITOR_TYPES),
             'content_json' => 'nullable|string|required_if:editor_type,fabric',
             'back_content' => 'nullable|string',
@@ -108,6 +115,10 @@ class CertificateTemplateController extends Controller
         ]);
 
         $validated['editor_type'] = $validated['editor_type'] ?? 'summernote';
+        $validated['category'] = $this->resolveCategory($validated, $request->input('ready_template_id'));
+        // An unchecked box posts nothing, so read it explicitly or it can only ever
+        // be turned on.
+        $validated['is_exit_document'] = $request->boolean('is_exit_document');
 
         // Handle thumbnail upload (file) or the designer's auto-generated PNG
         if ($request->hasFile('thumbnail')) {
@@ -159,7 +170,9 @@ class CertificateTemplateController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'content' => 'required|string',
-            'type' => 'required|in:student,staff_id_card,marksheet,fee_receipt',
+            'type' => 'required|in:student,staff_id_card,marksheet,fee_receipt,admit_card',
+            'category' => 'nullable|in:' . implode(',', Certificate::CATEGORIES),
+            'is_exit_document' => 'nullable|boolean',
             'editor_type' => 'nullable|in:' . implode(',', Certificate::EDITOR_TYPES),
             'content_json' => 'nullable|string|required_if:editor_type,fabric',
             'back_content' => 'nullable|string',
@@ -172,6 +185,9 @@ class CertificateTemplateController extends Controller
 
         // Never let a form post silently switch a template's editor mode
         unset($validated['editor_type']);
+
+        $validated['category'] = $this->resolveCategory($validated, $certificateTemplate->ready_template_id);
+        $validated['is_exit_document'] = $request->boolean('is_exit_document');
 
         // Handle thumbnail removal
         if ($request->boolean('remove_thumbnail') && $certificateTemplate->thumbnail_path) {
@@ -203,6 +219,34 @@ class CertificateTemplateController extends Controller
 
         $certificateTemplate->update($validated);
         return redirect()->route('school.certificate-templates.index')->with('success', 'Template updated successfully.');
+    }
+
+    /**
+     * The posted category wins when the user picked one ("Used for" on the form);
+     * otherwise classify from the design itself. A staff template is always a
+     * staff card whatever the form said.
+     */
+    private function resolveCategory(array $validated, $readyTemplateId): string
+    {
+        if (($validated['type'] ?? null) === 'staff_id_card') {
+            return 'staff_id_card';
+        }
+
+        if (!empty($validated['category'])) {
+            return $validated['category'];
+        }
+
+        $readyCategory = $readyTemplateId
+            ? ReadyTemplate::whereKey($readyTemplateId)->value('category')
+            : null;
+
+        return Certificate::deriveCategory(
+            $validated['type'] ?? null,
+            $validated['name'] ?? null,
+            $validated['card_width_mm'] ?? null,
+            $validated['card_height_mm'] ?? null,
+            is_string($readyCategory) ? $readyCategory : null
+        );
     }
 
     /**

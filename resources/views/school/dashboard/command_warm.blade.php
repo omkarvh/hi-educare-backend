@@ -243,7 +243,7 @@
             <div class="card-bd" style="padding:12px;">
                 <div class="mods-grid-mega" id="pwcw-hubGrid">
                     @forelse($pwcwFeatured as $tile)
-                        <a href="{{ $tile['route'] ? route($tile['route']) : '#' }}" class="mod-tile" data-name="{{ Str::lower($tile['text']) }}" data-cat="{{ $tile['cat'] }}">
+                        <a href="{{ $tile['route'] && \Illuminate\Support\Facades\Route::has($tile['route']) ? route($tile['route']) : '#' }}" class="mod-tile" data-name="{{ Str::lower($tile['text']) }}" data-cat="{{ $tile['cat'] }}">
                             <div class="mod-icon" style="background:var(--{{ $tile['grad'] }});"><i class="{{ $tile['icon'] }}"></i></div>
                             <div class="mod-name">{{ $tile['text'] }}</div>
                         </a>
@@ -253,7 +253,7 @@
                     {{-- Non-featured tiles: present but hidden, so search can surface them in place. --}}
                     @foreach($pwcwTiles as $tile)
                         @continue(isset($pwcwFeaturedIds[$tile['id']]))
-                        <a href="{{ $tile['route'] ? route($tile['route']) : '#' }}" class="mod-tile pwcw-extra" data-name="{{ Str::lower($tile['text']) }}" data-cat="{{ $tile['cat'] }}" style="display:none;">
+                        <a href="{{ $tile['route'] && \Illuminate\Support\Facades\Route::has($tile['route']) ? route($tile['route']) : '#' }}" class="mod-tile pwcw-extra" data-name="{{ Str::lower($tile['text']) }}" data-cat="{{ $tile['cat'] }}" style="display:none;">
                             <div class="mod-icon" style="background:var(--{{ $tile['grad'] }});"><i class="{{ $tile['icon'] }}"></i></div>
                             <div class="mod-name">{{ $tile['text'] }}</div>
                         </a>
@@ -434,7 +434,7 @@
                     @php $pwcwBusGrads = ['grad-emerald','grad-amber','grad-sky','grad-rose','grad-teal']; @endphp
                     @forelse($pwcwBuses as $i => $v)
                         @php
-                            $route = $v->transportRoutes->first();
+                            $routeLabel = $v->transportRoutes->pluck('name')->filter()->implode(' · ');
                             $students = $v->transportRoutes->sum('students_count');
                             if ($v->is_trip_active) { $stTxt='On Trip'; $stC='var(--success)'; $stBg='var(--success-bg)'; }
                             elseif ($v->tracking_enabled) { $stTxt='Idle'; $stC='var(--accent)'; $stBg='var(--accent-bg)'; }
@@ -442,7 +442,7 @@
                         @endphp
                         <div class="bus-item">
                             <div class="bus-icon" style="background:var(--{{ $pwcwBusGrads[$i % count($pwcwBusGrads)] }});"><i class="fas fa-bus"></i></div>
-                            <div class="bus-info"><div class="bus-name">{{ $v->vehicle_number ?? 'Vehicle' }}</div><div class="bus-route">{{ $route?->name ?? ($v->driver_name ?? 'No route') }}@if($students) — {{ $students }} students @endif</div></div>
+                            <div class="bus-info"><div class="bus-name">{{ $v->vehicle_number ?? 'Vehicle' }}</div><div class="bus-route">{{ $routeLabel ?: ($v->driver_name ?? 'No route') }}@if($students) — {{ $students }} students @endif</div></div>
                             <div class="bus-status" style="background:{{ $stBg }};color:{{ $stC }};"><div class="pulse-dot" style="background:{{ $stC }};"></div> {{ $stTxt }}</div>
                         </div>
                     @empty
@@ -636,7 +636,7 @@
         <div class="pwcw-search pwcw-modal-search"><i class="fas fa-search"></i><input id="pwcw-modalSearch" type="text" placeholder="Search all modules…" aria-label="Search all modules"></div>
         <div class="mods-grid-mega" id="pwcw-modalGrid" style="overflow-y: auto; padding-right:12px; padding-bottom:12px; margin-top:14px;">
             @foreach($pwcwTiles as $tile)
-                <a href="{{ $tile['route'] ? route($tile['route']) : '#' }}" class="mod-tile" data-name="{{ Str::lower($tile['text']) }}">
+                <a href="{{ $tile['route'] && \Illuminate\Support\Facades\Route::has($tile['route']) ? route($tile['route']) : '#' }}" class="mod-tile" data-name="{{ Str::lower($tile['text']) }}">
                     <div class="mod-icon" style="background:var(--{{ $tile['grad'] }});"><i class="{{ $tile['icon'] }}"></i></div>
                     <div class="mod-name">{{ $tile['text'] }}</div>
                 </a>

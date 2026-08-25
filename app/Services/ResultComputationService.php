@@ -75,6 +75,11 @@ class ResultComputationService
             ->get()
             ->groupBy('student_id');
 
+        // Per-student elective choices, bulk-loaded so the subject filter below
+        // costs no per-student queries. A student absent from this map has no
+        // elective choice recorded and keeps every subject (fail-open).
+        $electiveChoices = $this->electiveChoicesFor($studentIds, $sessionId);
+
         // 1. Build each student's computed figures.
         $computed = [];
         foreach ($enrolments as $row) {
@@ -87,8 +92,15 @@ class ResultComputationService
             $marks = ($marksByStudent->get($row->student_id) ?? collect())
                 ->keyBy('exam_mark_distribution_id');
 
+            // Only the subjects THIS student sits — otherwise an elective they never
+            // chose still carries class-level distributions, adding its full max with
+            // zero obtained and wrecking their percentage, division and rank.
+            $studentSubjects = $this->filterSubjects(
+                $class->subjects, $electiveChoices[$row->student_id] ?? []
+            );
+
             $computed[$row->student_id] = $this->computeStudent(
-                $class->subjects, $dists, $marks, $grades, $maxCompartment
+                $studentSubjects, $dists, $marks, $grades, $maxCompartment
             ) + [
                 'school_class_id' => $row->school_class_id,
                 'section_id'      => $row->section_id,
@@ -322,6 +334,69 @@ class ResultComputationService
     }
 
     // ── helpers ────────────────────────────────────────────────────────────────
+
+    /**
+     * A class's subjects reduced to the ones a single student sits: compulsory
+     * (and untyped) subjects always, electives only if the student chose one.
+     *
+     * $chosen is that student's chosen elective subject ids; an EMPTY array means
+     * "no elective choice recorded" and returns every subject unchanged, so a
+     * class that never used electives computes exactly as it did before.
+     *
+     * Mirrors Student::takesExamSubject() — kept inline here because compute()
+     * bulk-loads choices for the whole cohort to avoid per-student queries.
+     */
+    private function filterSubjects(Collection $subjects, array $chosen): Collection
+    {
+        if (empty($chosen)) {
+            return $subjects;
+        }
+
+        return $subjects->filter(
+            fn ($subject) => ($subject->type ?? null) !== 'elective'
+                || in_array((int) $subject->id, $chosen, true)
+        )->values();
+    }
+
+    /**
+     * Bulk map of student_id → chosen elective subject ids for the session,
+     * drawn from both elective systems (Assign Electives pivot first, CBC track
+     * as fallback) so it matches Student::enrolledElectiveSubjectIds(). Students
+     * with no recorded choice are simply absent from the map.
+     *
+     * @param  Collection<int, int>  $studentIds
+     * @return array<int, int[]>
+     */
+    private function electiveChoicesFor(Collection $studentIds, int $sessionId): array
+    {
+        if ($studentIds->isEmpty()) {
+            return [];
+        }
+
+        // System A — the general Assign Electives screen.
+        $map = DB::table('student_elective_subjects')
+            ->where('academic_session_id', $sessionId)
+            ->whereIn('student_id', $studentIds)
+            ->get(['student_id', 'subject_id'])
+            ->groupBy('student_id')
+            ->map(fn ($rows) => $rows->pluck('subject_id')->map(fn ($v) => (int) $v)->all())
+            ->all();
+
+        // System B — CBC track electives, only for students with no System-A rows.
+        $missing = $studentIds->reject(fn ($id) => !empty($map[$id]))->values();
+        if ($missing->isNotEmpty()) {
+            \App\Models\StudentCbcTrack::whereIn('student_id', $missing)
+                ->get(['student_id', 'elective_subject_ids'])
+                ->each(function ($track) use (&$map) {
+                    $ids = array_map('intval', (array) ($track->elective_subject_ids ?? []));
+                    if (!empty($ids)) {
+                        $map[$track->student_id] = $ids;
+                    }
+                });
+        }
+
+        return $map;
+    }
 
     private function gradeFor(float $percentage, Collection $grades): ?string
     {

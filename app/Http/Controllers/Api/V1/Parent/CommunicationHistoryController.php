@@ -7,11 +7,14 @@ namespace App\Http\Controllers\Api\V1\Parent;
 use App\Http\Controllers\Controller;
 use App\Models\NotificationDeliverabilityLog;
 use App\Models\Student;
+use App\Traits\AuthorizesParentStudent;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class CommunicationHistoryController extends Controller
 {
+    use AuthorizesParentStudent;
+
     /**
      * Display the communication history for the selected student and parent.
      */
@@ -22,14 +25,12 @@ class CommunicationHistoryController extends Controller
             'channel' => 'required|string|in:sms,mail,whatsapp',
         ]);
 
-        $studentId = (int) $request->input('student_id');
         $channel = $request->input('channel');
         $user = $request->user();
 
-        // Security check
-        $student = Student::where('id', $studentId)
-            ->where('school_id', $user->school_id)
-            ->firstOrFail();
+        // Security check: school scope alone let one parent read another family's
+        // SMS/email/WhatsApp history. Now also proves the child is theirs.
+        $student = $this->authorizeStudent($request);
 
         // Retrieve communication logs
         $logs = NotificationDeliverabilityLog::where('school_id', $user->school_id)

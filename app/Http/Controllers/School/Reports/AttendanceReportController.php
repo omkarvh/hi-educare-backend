@@ -23,7 +23,7 @@ class AttendanceReportController extends Controller
      */
     public function student(Request $request)
     {
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         $reportData = null;
         $reportType = $request->input('report_type', 'monthly_register'); // Default to register
 
@@ -124,9 +124,26 @@ class AttendanceReportController extends Controller
         $schoolId = auth()->user()->school_id;
 
         // Get all active sections for the school
-        $sections = Section::with(['schoolClass', 'classTeacher.user'])
+        $sections = Section::with([
+                'schoolClass',
+                'schoolClass.coordinator.user',
+                'inCharge.user',
+                'classTeacher.user',
+            ])
             ->where('school_id', $schoolId)
             ->get();
+
+        // Report rows follow the school's own class order, then section name.
+        // This used to be ->sortBy('class_name') on the mapped rows, which is a
+        // plain string sort: it put Class IX before Class V and dropped Nursery
+        // and KG below Class XII. Ordering cannot be done in the query here
+        // because the rows are built in PHP, so rank by position in
+        // orderedByLevel(). See docs/class-ordering-consistency-plan.md.
+        $classRank = \App\Models\SchoolClass::orderedByLevel()->pluck('id')->flip();
+        $sections = $sections->sortBy(fn ($s) => [
+            $classRank[$s->school_class_id] ?? PHP_INT_MAX,
+            $s->name,
+        ])->values();
 
         // Get all attendance records for the given date (just need class/section combos)
         $attendanceSubmittedSections = StudentAttendance::where('school_id', $schoolId)
@@ -140,7 +157,9 @@ class AttendanceReportController extends Controller
                 ->where('section_id', $section->id)
                 ->isNotEmpty();
 
-            $primaryTeacher = $section->classTeacher->first();
+            // Prefers the appointed section in-charge over whichever subject
+            // teacher happened to sort first.
+            $primaryTeacher = $section->primaryTeacher();
 
             return (object)[
                 'class_name' => $section->schoolClass->name,
@@ -148,7 +167,7 @@ class AttendanceReportController extends Controller
                 'teacher_name' => $primaryTeacher ? ($primaryTeacher->user->fullName ?? 'Unknown') : 'Not Assigned',
                 'status' => $isSubmitted ? 'Submitted' : 'Pending',
             ];
-        })->sortBy('class_name');
+        })->values();
 
         return [
             'submissions' => $submissionData,
@@ -280,6 +299,7 @@ class AttendanceReportController extends Controller
         // year's attendance report has to list the students who were actually there,
         // not the handful who happen to still be on the roll today.
         return Student::onRegister()
+            ->withoutExited()
             ->where('students.school_id', auth()->user()->school_id)
             ->where("{$enr}.school_class_id", $request->input('class_id'))
             ->where("{$enr}.section_id", $request->input('section_id'))
@@ -296,6 +316,7 @@ class AttendanceReportController extends Controller
         $enr = Student::ENROLLMENT_ALIAS;
 
         $students = Student::onRegister()
+            ->withoutExited()
             ->where('students.school_id', auth()->user()->school_id)
             ->where("{$enr}.school_class_id", $request->input('class_id'))
             ->where("{$enr}.section_id", $request->input('section_id'))

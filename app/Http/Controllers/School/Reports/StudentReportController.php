@@ -19,7 +19,7 @@ class StudentReportController extends Controller
      */
     public function studentListReport(Request $request)
     {
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         $categories = StudentCategory::where('school_id', auth()->user()->school_id)->get();
         $reportData = null;
 
@@ -70,6 +70,7 @@ class StudentReportController extends Controller
         $sessionId = \App\Support\AcademicContext::effectiveId();
 
         return Student::onRegister()
+            ->withoutExited()
             ->where('students.school_id', auth()->user()->school_id)
             ->with([
                 'studentCategory',
@@ -95,7 +96,7 @@ class StudentReportController extends Controller
      */
     public function attendancePercentageReport(Request $request)
     {
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         $reportData = null;
 
         if ($request->has('filter')) {
@@ -146,6 +147,7 @@ class StudentReportController extends Controller
         //    year's attendance percentages must include the students who have since
         //    been promoted out of it, which is all of them.
         $students = Student::onRegister()
+            ->withoutExited()
             ->where("{$enr}.school_class_id", $request->class_id)
             ->where("{$enr}.section_id", $request->section_id)
             ->get();
@@ -194,7 +196,7 @@ class StudentReportController extends Controller
 
     public function admissionReport(Request $request)
     {
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         $reportData = null;
 
         if ($request->has('filter')) {
@@ -339,6 +341,7 @@ class StudentReportController extends Controller
         // `select students.*` would make DISTINCT operate over every column, returning
         // one row per student instead of one per religion.
         $religions = Student::whereOnRegister($currentSessionId)
+            ->whereNotExited($currentSessionId)
             ->where('school_id', $schoolId)
             ->whereNotNull('religion')
             ->where('religion', '!=', '')
@@ -349,6 +352,7 @@ class StudentReportController extends Controller
         // for a past year must count everyone who was in it, not just whoever is
         // still on the roll today.
         $students = Student::onRegister($currentSessionId)
+            ->withoutExited()
             ->where('students.school_id', $schoolId)
             ->with(['studentCategory', 'sessions' => function($q) use ($currentSessionId) {
                 $q->where('academic_session_id', $currentSessionId)->with(['schoolClass', 'section']);
@@ -431,18 +435,180 @@ class StudentReportController extends Controller
 
     /**
      * ==========================================
+     * Age-Wise Summary Report
+     * Cross-tab of class/section (rows) × age in years (columns), each split
+     * Female / Male / Total. Ages are computed "as on" a reference date so the
+     * same register can be reported at admission cut-off or today.
+     * ==========================================
+     */
+    public function ageWiseSummaryReport(Request $request)
+    {
+        $asOn = $request->filled('as_on_date')
+            ? \Carbon\Carbon::parse($request->as_on_date)
+            : \Carbon\Carbon::today();
+
+        $reportData = $this->getAgeWiseData($asOn);
+
+        return view('school.reports.student-info.age_wise_summary_report', compact('reportData', 'asOn'));
+    }
+
+    public function exportAgeWiseSummaryReport(Request $request)
+    {
+        try {
+            $asOn = $request->filled('as_on_date')
+                ? \Carbon\Carbon::parse($request->as_on_date)
+                : \Carbon\Carbon::today();
+
+            $reportData = $this->getAgeWiseData($asOn);
+
+            $pdf = Pdf::loadView('school.reports.exports.age_wise_summary_report_pdf', compact('reportData', 'asOn'))
+                ->setPaper('a4', 'landscape');
+
+            return $pdf->download('age-wise-summary-' . now()->format('Y-m-d') . '.pdf');
+        } catch (\Exception $e) {
+            Log::error('Report: Failed to export age-wise summary PDF.', ['error' => $e->getMessage()]);
+            return back()->with('error', 'Failed to generate the PDF report. Please try again.');
+        }
+    }
+
+    /**
+     * Build the age-wise cross-tab for the session being reported.
+     *
+     * @param  \Carbon\Carbon  $asOn  reference date the ages are computed against
+     */
+    private function getAgeWiseData(\Carbon\Carbon $asOn): array
+    {
+        $sessionId = \App\Support\AcademicContext::effectiveId();
+        $schoolId  = auth()->user()->school_id;
+
+        $students = Student::onRegister($sessionId)
+            ->withoutExited()
+            ->where('students.school_id', $schoolId)
+            ->with(['sessions' => function ($q) use ($sessionId) {
+                $q->where('academic_session_id', $sessionId)->with(['schoolClass', 'section']);
+            }])
+            ->get();
+
+        $rows        = [];   // keyed by class-section
+        $agesPresent = [];   // set of integer ages that actually occur
+        $hasUnknown  = false;
+
+        $blankBucket = fn () => ['f' => 0, 'm' => 0, 'total' => 0];
+
+        foreach ($students as $student) {
+            $session = $student->sessions->first();
+            if (!$session || !$session->schoolClass || !$session->section) {
+                continue;
+            }
+
+            $key = $session->schoolClass->id . '-' . $session->section->id;
+            if (!isset($rows[$key])) {
+                $rows[$key] = [
+                    'class_name'   => $session->schoolClass->name,
+                    'section_name' => $session->section->name,
+                    'class_sort'   => $session->schoolClass->sort_order ?? PHP_INT_MAX,
+                    'ages'         => [],   // age => bucket
+                    'unknown'      => 0,
+                    'row_total'    => $blankBucket(),
+                ];
+            }
+
+            // Resolve the age bucket (or "unknown" when DOB is missing / absurd).
+            $age = null;
+            if ($student->date_of_birth) {
+                $a = \Carbon\Carbon::parse($student->date_of_birth)->diffInYears($asOn);
+                // Guard against bad DOBs that would spawn runaway columns.
+                if ($a >= 0 && $a <= 30) {
+                    $age = $a;
+                }
+            }
+
+            if ($age === null) {
+                $rows[$key]['unknown']++;
+                $hasUnknown = true;
+            } else {
+                $agesPresent[$age] = true;
+                if (!isset($rows[$key]['ages'][$age])) {
+                    $rows[$key]['ages'][$age] = $blankBucket();
+                }
+                $this->tallyGender($rows[$key]['ages'][$age], $student->gender);
+            }
+
+            $this->tallyGender($rows[$key]['row_total'], $student->gender);
+        }
+
+        // Ordered list of age columns actually present (e.g. 3..13).
+        $ages = array_keys($agesPresent);
+        sort($ages);
+
+        // Sort rows by class level then section, matching the strength report.
+        usort($rows, fn ($a, $b) =>
+            [$a['class_sort'], $a['class_name'], $a['section_name']]
+            <=> [$b['class_sort'], $b['class_name'], $b['section_name']]
+        );
+
+        // Column + grand totals.
+        $colTotals   = [];
+        $grandTotal  = ['f' => 0, 'm' => 0, 'total' => 0, 'unknown' => 0];
+        foreach ($ages as $age) {
+            $colTotals[$age] = $blankBucket();
+        }
+        foreach ($rows as $row) {
+            foreach ($ages as $age) {
+                if (isset($row['ages'][$age])) {
+                    $colTotals[$age]['f']     += $row['ages'][$age]['f'];
+                    $colTotals[$age]['m']     += $row['ages'][$age]['m'];
+                    $colTotals[$age]['total'] += $row['ages'][$age]['total'];
+                }
+            }
+            $grandTotal['f']       += $row['row_total']['f'];
+            $grandTotal['m']       += $row['row_total']['m'];
+            $grandTotal['total']   += $row['row_total']['total'];
+            $grandTotal['unknown'] += $row['unknown'];
+        }
+
+        return [
+            'ages'       => $ages,
+            'rows'       => $rows,
+            'colTotals'  => $colTotals,
+            'grandTotal' => $grandTotal,
+            'hasUnknown' => $hasUnknown,
+        ];
+    }
+
+    /**
+     * Increment F/M/Total on a bucket for one student's gender. "Other" counts
+     * toward Total only (the columns are F/M/Total, like the reference report).
+     */
+    private function tallyGender(array &$bucket, ?string $gender): void
+    {
+        if ($gender === 'Female') {
+            $bucket['f']++;
+        } elseif ($gender === 'Male') {
+            $bucket['m']++;
+        }
+        $bucket['total']++;
+    }
+
+    /**
+     * ==========================================
      * Sibling Report Methods
      * ==========================================
      */
     public function siblingReport(Request $request)
     {
         $reportData = null;
-        
+
         if ($request->has('filter')) {
             $reportData = $this->getSiblingReportData($request);
         }
 
-        return view('school.reports.student-info.sibling_report', compact('reportData'));
+        // The class filter used to be queried inline in the Blade view with
+        // SchoolClass::all() — unordered, and a query in a template. Both fixed
+        // here. See docs/class-ordering-consistency-plan.md.
+        $classes = SchoolClass::orderedByLevel()->get();
+
+        return view('school.reports.student-info.sibling_report', compact('reportData', 'classes'));
     }
 
     public function exportSiblingReport(Request $request)
@@ -464,6 +630,7 @@ class StudentReportController extends Controller
 
         // The register of the session being reported.
         $students = Student::onRegister($currentSessionId)
+            ->withoutExited()
             ->where('students.school_id', $schoolId)
             ->with(['sessions' => function($q) use ($currentSessionId) {
                 $q->where('academic_session_id', $currentSessionId)->with(['schoolClass', 'section']);

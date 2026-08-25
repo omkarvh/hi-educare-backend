@@ -39,6 +39,15 @@ class SendProximityAlert implements ShouldQueue
             $school = School::find($student->school_id);
             if (!$school) return;
 
+            // A child collected from the gate at noon is already home; telling their
+            // parent "the bus is approaching your stop" that afternoon is noise, and
+            // worse, implies the school still has the child. Alerts resume by
+            // themselves once the pass is marked back in (status leaves `out`).
+            if ($this->isOffCampusOnGatePass($student)) {
+                Log::info("[PROXIMITY] Student #{$student->id} is out on a gate pass; alert suppressed.");
+                return;
+            }
+
             // Check if bus_proximity_alert is enabled for this school
             $notifType = NotificationType::where('name', 'bus_proximity_alert')->where('is_active', true)->first();
             if (!$notifType) return;
@@ -70,5 +79,21 @@ class SendProximityAlert implements ShouldQueue
         } catch (\Exception $e) {
             Log::error('[PROXIMITY] SendProximityAlert failed: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * Is this student off campus right now on an open gate pass?
+     *
+     * Scoped explicitly by school_id rather than relying on SchoolScope — this runs on a
+     * queue with no authenticated user, where the global scope is a no-op.
+     */
+    private function isOffCampusOnGatePass(Student $student): bool
+    {
+        return \App\Models\GatePass::withoutGlobalScopes()
+            ->where('school_id', $student->school_id)
+            ->where('student_id', $student->id)
+            ->where('status', \App\Models\GatePass::STATUS_OUT)
+            ->whereDate('gate_out_at', now()->toDateString())
+            ->exists();
     }
 }

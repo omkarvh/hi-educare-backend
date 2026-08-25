@@ -22,6 +22,21 @@
     .df-sum-value { font-size: 1.2rem; font-weight: 800; line-height: 1.2; }
     .df-sum-pct { font-size: .7rem; font-weight: 600; opacity: .9; }
     .df-sum i { opacity: .4; }
+
+    /* Collapsed "why don't these match?" explainer inside the scope banner */
+    .df-why { margin-top: 6px; }
+    .df-why > summary {
+        cursor: pointer; font-weight: 600; font-size: 12.5px;
+        display: inline-block; text-decoration: underline dotted;
+    }
+    .df-why > summary::marker { font-size: .8em; }
+    .df-why[open] > summary { margin-bottom: 6px; }
+    .df-why-body {
+        color: var(--tpl-text-2);
+        border-top: 1px solid var(--tpl-primary-border);
+        padding-top: 8px;
+    }
+    .df-why-body p { font-size: 13px; }
 </style>
 @stop
 
@@ -73,15 +88,39 @@
     </form>
 </div>
 
+{{-- Scope caption. Sits ABOVE the cards on purpose: these totals cover only the
+     students in the table, so anyone comparing them with the Fees Dashboard
+     (whole school) reads the "why" before they read the numbers. --}}
+<div class="tpl-banner mb-2">
+    <i class="fas fa-info-circle"></i>
+    <strong>These totals cover only the students listed below</strong> — the ones who still owe.
+    Students who have already cleared their fees are not counted here, so this page reads lower
+    than the Fees Dashboard. That is expected, not an error.
+    <details class="df-why">
+        <summary>Why don't these match the Fees Dashboard?</summary>
+        <div class="df-why-body">
+            <p class="mb-2">The two pages answer two different questions, so only one figure is meant to agree:</p>
+            <ul class="tpl-tips mb-2">
+                <li><strong>Fees Dashboard</strong> — the whole school, all academic years, <em>including</em> students who have paid in full. It is your overall ledger.</li>
+                <li><strong>This report</strong> — a defaulter list. It counts only students with a balance, so <strong>Total Demand</strong>, <strong>Collected</strong> and <strong>Discount</strong> are always lower. Money collected from students who fully paid cannot appear here, because those students are not on the list.</li>
+                <li><strong>Outstanding</strong> is the one figure that should equal the Dashboard's <strong>Total Due</strong> — but only in this default view. Pick a @term('class'), @term('section') or demand date and it narrows to that selection.</li>
+            </ul>
+            <p class="mb-0">So a smaller <strong>Collected</strong> here does not mean money is missing — it means those payers are not defaulters.</p>
+        </div>
+    </details>
+</div>
+
 {{-- Compact summary cards (reflect the current filter) --}}
 <div class="row mb-2">
     @php
+        // Labels name the population explicitly ("With Dues" / "From Them"): the
+        // bare words "Collected" and "Discount" were being read as school-wide.
         $sumCards = [
-            ['id' => 'students', 'label' => 'Students (Due)', 'bg' => 'linear-gradient(135deg,#4098d7,#3c8dbc)', 'icon' => 'fa-user-graduate', 'pct' => false],
-            ['id' => 'total',    'label' => 'Total Demand',   'bg' => 'linear-gradient(135deg,#1cb5cc,#17a2b8)', 'icon' => 'fa-file-invoice',   'pct' => false],
-            ['id' => 'paid',     'label' => 'Collected',      'bg' => 'linear-gradient(135deg,#2fbd52,#28a745)', 'icon' => 'fa-hand-holding-usd', 'pct' => true],
-            ['id' => 'discount', 'label' => 'Discount',       'bg' => 'linear-gradient(135deg,#7d4fd1,#6f42c1)', 'icon' => 'fa-tags',           'pct' => true],
-            ['id' => 'due',      'label' => 'Outstanding',    'bg' => 'linear-gradient(135deg,#e5495a,#dc3545)', 'icon' => 'fa-exclamation-circle', 'pct' => true],
+            ['id' => 'students', 'label' => 'Students With Dues', 'bg' => 'linear-gradient(135deg,#4098d7,#3c8dbc)', 'icon' => 'fa-user-graduate', 'pct' => false],
+            ['id' => 'total',    'label' => 'Demand From Them',   'bg' => 'linear-gradient(135deg,#1cb5cc,#17a2b8)', 'icon' => 'fa-file-invoice',   'pct' => false],
+            ['id' => 'paid',     'label' => 'Paid So Far',        'bg' => 'linear-gradient(135deg,#2fbd52,#28a745)', 'icon' => 'fa-hand-holding-usd', 'pct' => true],
+            ['id' => 'discount', 'label' => 'Discount Given',     'bg' => 'linear-gradient(135deg,#7d4fd1,#6f42c1)', 'icon' => 'fa-tags',           'pct' => true],
+            ['id' => 'due',      'label' => 'Still Outstanding',  'bg' => 'linear-gradient(135deg,#e5495a,#dc3545)', 'icon' => 'fa-exclamation-circle', 'pct' => true],
         ];
     @endphp
     @foreach($sumCards as $c)

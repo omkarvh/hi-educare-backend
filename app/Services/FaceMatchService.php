@@ -77,6 +77,52 @@ class FaceMatchService
     }
 
     /**
+     * Find the top-K closest enrolled faces to a probe vector within a school.
+     *
+     * Unlike findMatch() (which returns a single hard 1:1 answer for face-login),
+     * this returns a ranked candidate list for human-in-the-loop identification:
+     * every candidate carries its distance/confidence and an `is_match` flag
+     * indicating whether it clears the MATCH_THRESHOLD. The caller shows the list
+     * and lets a person confirm — it must never auto-act on the top hit.
+     *
+     * @param array<int, float> $probeVector The 128-d face descriptor from the client
+     * @param int $schoolId School to search within
+     * @param int $topK Maximum candidates to return
+     * @return list<array{user_id: int, distance: float, confidence: float, is_match: bool}>
+     */
+    public function findMatches(array $probeVector, int $schoolId, int $topK = 5): array
+    {
+        $enrolledVectors = FaceVector::active()
+            ->forSchool($schoolId)
+            ->select(['id', 'user_id', 'vector'])
+            ->get();
+
+        $scored = [];
+
+        foreach ($enrolledVectors as $enrolled) {
+            /** @var array<int, float> $storedVector */
+            $storedVector = $enrolled->vector;
+
+            if (!is_array($storedVector) || count($storedVector) !== count($probeVector)) {
+                continue;
+            }
+
+            $distance = $this->euclideanDistance($probeVector, $storedVector);
+
+            $scored[] = [
+                'user_id'    => (int) $enrolled->user_id,
+                'distance'   => round($distance, 4),
+                'confidence' => round(max(0.0, 1 - $distance), 4),
+                'is_match'   => $distance < self::MATCH_THRESHOLD,
+            ];
+        }
+
+        usort($scored, static fn (array $a, array $b): int => $a['distance'] <=> $b['distance']);
+
+        return array_slice($scored, 0, max(1, $topK));
+    }
+
+    /**
      * Find the best match across ALL schools (fallback when no school_code provided).
      * Searches active parent/student users only to limit scope.
      *

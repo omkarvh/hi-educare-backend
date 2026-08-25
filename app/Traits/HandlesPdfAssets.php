@@ -58,16 +58,23 @@ trait HandlesPdfAssets
             $content
         );
 
-        // 2. Match CSS background-image: url(...) patterns
+        // 2. Match EVERY CSS url(...) reference, whatever property it sits in.
+        //
+        // This used to be anchored to `background-image:` only, which silently
+        // missed the `background:` shorthand — and one surviving remote url()
+        // is enough to wedge the whole render: headless Chrome waits on the
+        // LOAD event, and under `artisan serve` (single-threaded) a same-host
+        // fetch cannot be served while the current request is still open, so
+        // the page never finishes loading and we burn the full timeout before
+        // silently degrading to DomPDF. In production the same reference costs
+        // a real network round-trip per render, and stalls outright if the URL
+        // needs auth or a signed proxy.
         $content = preg_replace_callback(
-            '/background-image:\s*url\(["\']?([^"\'()]+)["\']?\)/i',
+            '/url\(\s*(["\']?)(?!data:|#)([^"\'()]+)\1\s*\)/i',
             function ($matches) {
-                $src = $matches[1];
-                $base64 = $this->urlToBase64($src);
-                if ($base64) {
-                    return 'background-image: url(' . $base64 . ')';
-                }
-                return $matches[0];
+                $base64 = $this->urlToBase64($matches[2]);
+
+                return $base64 ? 'url(' . $base64 . ')' : $matches[0];
             },
             $content
         );
@@ -116,6 +123,30 @@ trait HandlesPdfAssets
                     $content = file_get_contents($fullPath);
                     $mimeType = mime_content_type($fullPath);
                     return 'data:' . $mimeType . ';base64,' . base64_encode($content);
+                }
+            }
+
+            // Last resort for any http(s) URL: resolve its PATH against local
+            // public/ (or the storage symlink) regardless of host or scheme. The
+            // branches above key on APP_URL, so they miss assets whose URL host
+            // differs from APP_URL — e.g. a card rendered at http://127.0.0.1:8000
+            // while APP_URL is http://localhost:8000, or http vs https. Inlining
+            // these matters doubly for the client-side image export: a same-file
+            // image left as a cross-origin URL taints the capture canvas.
+            if (preg_match('#^https?://#i', $url)) {
+                $path = parse_url($url, PHP_URL_PATH);
+                if (is_string($path) && $path !== '') {
+                    $candidates = [public_path(ltrim($path, '/'))];
+                    if (str_starts_with($path, '/storage/')) {
+                        $candidates[] = storage_path('app/public/' . ltrim(substr($path, strlen('/storage/')), '/'));
+                    }
+                    foreach ($candidates as $candidate) {
+                        if (is_file($candidate)) {
+                            $content = file_get_contents($candidate);
+                            $mimeType = mime_content_type($candidate) ?: 'application/octet-stream';
+                            return 'data:' . $mimeType . ';base64,' . base64_encode($content);
+                        }
+                    }
                 }
             }
 

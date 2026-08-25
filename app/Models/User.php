@@ -72,6 +72,7 @@ class User extends Authenticatable implements Auditable, MustVerifyEmail
     protected function casts(): array
     {
         return [
+            'school_id' => 'integer',
             'email_verified_at' => 'datetime',
             'otp_expires_at' => 'datetime',
             'otp_locked_until' => 'datetime',
@@ -79,6 +80,7 @@ class User extends Authenticatable implements Auditable, MustVerifyEmail
             'password' => 'hashed',
             'dashboard_usage' => 'array',
             'dashboard_layout' => 'array',
+            'parent_pinned_features' => 'array',
         ];
     }
 

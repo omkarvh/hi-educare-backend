@@ -221,10 +221,13 @@ class ReportController extends Controller
     {
         $sessionId = AcademicContext::effectiveId();
 
-        return Student::whereHas('sessions', fn ($q) => $q->where('school_class_id', $classId)
-                ->when($sessionId, fn ($qq) => $qq->where('academic_session_id', $sessionId)))
-            ->orderByRaw('CAST(roll_no AS UNSIGNED), roll_no')
-            ->get(['id', 'first_name', 'last_name', 'roll_no'])
+        $enr = Student::ENROLLMENT_ALIAS;
+
+        return Student::onRegister($sessionId)
+            ->withoutExited()
+            ->where("{$enr}.school_class_id", $classId)
+            ->orderByRaw('CAST(students.roll_no AS UNSIGNED), students.roll_no')
+            ->get(['students.id', 'students.first_name', 'students.last_name', 'students.roll_no'])
             ->unique('id')
             ->values();
     }

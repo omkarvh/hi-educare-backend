@@ -41,11 +41,13 @@
         <div class="card-body">
             <div class="row">
                 @php
+                    // Defaults must match BrandingService::hardDefaults(), or an
+                    // untouched install saves a colour it was never actually using.
                     $colors = [
-                        'brand_primary'   => ['Primary', '#2F7FE0'],
-                        'brand_secondary' => ['Secondary', '#6157D6'],
-                        'brand_tertiary'  => ['Tertiary', '#1A9E6F'],
-                        'brand_accent'    => ['Accent', '#D68A13'],
+                        'brand_primary'   => ['Primary', '#1A365D'],
+                        'brand_secondary' => ['Secondary', '#9B2C2C'],
+                        'brand_tertiary'  => ['Tertiary', '#D4AF37'],
+                        'brand_accent'    => ['Accent', '#F37021'],
                     ];
                 @endphp
                 @foreach($colors as $name => [$label, $default])
@@ -57,6 +59,15 @@
                 @endforeach
             </div>
             <small class="text-muted">Colors drive buttons, headers and accents inside the mobile apps.</small>
+
+            {{-- This panel edits the SHARED brand only; it deliberately posts no
+                 apps[] blocks, so saving here never disturbs a per-app override. --}}
+            <div class="alert alert-light border mt-3 mb-0 text-sm">
+                <i class="fas fa-mobile-alt mr-1"></i>
+                The Parent, Staff and Driver apps inherit these values. To give one app its own name,
+                logo or colours, use <a href="{{ route('superadmin.settings.index') }}#content-branding">Settings → App Branding</a>.
+                Saving here leaves any per-app override untouched.
+            </div>
         </div>
     </div>
 

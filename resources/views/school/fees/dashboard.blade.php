@@ -56,6 +56,21 @@
     .ff-op-row:last-child { border-bottom: none; }
     .ff-op-label { font-size: 0.85rem; color: #475569; font-weight: 600; }
     .ff-op-value { font-size: 1.1rem; font-weight: 800; color: #0f172a; }
+
+    /* Collapsed "why don't these match?" explainer inside the scope banner */
+    .ff-why { margin-top: 6px; }
+    .ff-why > summary {
+        cursor: pointer; font-weight: 600; font-size: 12.5px;
+        display: inline-block; text-decoration: underline dotted;
+    }
+    .ff-why > summary::marker { font-size: .8em; }
+    .ff-why[open] > summary { margin-bottom: 6px; }
+    .ff-why-body {
+        color: var(--tpl-text-2);
+        border-top: 1px solid var(--tpl-primary-border);
+        padding-top: 8px;
+    }
+    .ff-why-body p { font-size: 13px; }
 </style>
 @stop
 
@@ -119,7 +134,9 @@
                 <div>
                     <div class="ff-stat-label">Total Due (All Years)</div>
                     <div class="ff-stat-value">{{ config('school.currency_symbol') }}{{ number_format($totalDue) }}</div>
-                    <div class="ff-stat-sub text-danger">{{ number_format($overdueStudents) }} students with dues</div>
+                    <div class="ff-stat-sub text-danger">
+                        <a href="{{ route('school.due-fees.index') }}" class="text-danger">{{ number_format($overdueStudents) }} students with dues</a>
+                    </div>
                 </div>
             </div>
         </div>
@@ -133,6 +150,26 @@
                 </div>
             </div>
         </div>
+    </div>
+
+    {{-- Scope caption. Mirrors the one on Search Due Fees so staff comparing the
+         two pages get the same explanation from whichever side they start. --}}
+    <div class="tpl-banner mb-3">
+        <i class="fas fa-info-circle"></i>
+        <strong>These cards cover the whole school, across all academic years</strong> — every fee
+        ever assigned, including students who have already paid in full.
+        <details class="ff-why">
+            <summary>Why does Search Due Fees show smaller figures?</summary>
+            <div class="ff-why-body">
+                <p class="mb-2">Because that page is a defaulter list, not a ledger. It counts only students who still owe:</p>
+                <ul class="tpl-tips mb-2">
+                    <li><strong>Total Assigned</strong> here includes fee groups that are fully settled. Search Due Fees drops them, so its <strong>Demand From Them</strong> is lower.</li>
+                    <li><strong>Total Collected</strong> here includes money paid by students who cleared their dues. Those students are not on the defaulter list, so that money cannot show up there — which is why its <strong>Paid So Far</strong> percentage looks far lower than the collection progress below.</li>
+                    <li><strong>Total Due</strong> is the one figure that should match its <strong>Still Outstanding</strong>, as long as no @term('class'), @term('section') or demand-date filter is applied there.</li>
+                </ul>
+                <p class="mb-0">Chasing a specific balance? Open <a href="{{ route('school.due-fees.index') }}">Search Due Fees</a> — it lists the students behind this number.</p>
+            </div>
+        </details>
     </div>
 
     {{-- Monthly Target vs Achievement --}}

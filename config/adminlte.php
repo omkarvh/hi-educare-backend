@@ -397,7 +397,7 @@ return [
                 [
                     'type' => 'css',
                     'asset' => true,
-                    'location' => 'css/custom_v3.css?v=5',
+                    'location' => 'css/custom_v3.css?v=8',
                 ],
 
             ],
@@ -651,7 +651,7 @@ return [
             [
                 'type' => 'css',
                 'asset' => true,
-                'location' => 'css/custom_v3.css?v=6',
+                'location' => 'css/custom_v3.css?v=8',
             ],
         ],
     ],

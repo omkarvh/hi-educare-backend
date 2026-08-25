@@ -46,6 +46,22 @@
                     </select>
                 @endif
                 @error('template_id')<span class="text-danger small">{{ $message }}</span>@enderror
+
+                {{-- The design is editable, but nothing here used to say so — schools
+                     assumed the report card layout was fixed because the only way in
+                     was via Certificates → Templates. --}}
+                <div class="mt-2 d-flex flex-wrap" style="gap:.5rem;">
+                    @if($reportCardSetup->template)
+                        <a href="{{ route('school.certificate-templates.edit', $reportCardSetup->template->id) }}"
+                           class="btn btn-sm btn-outline-secondary" target="_blank">
+                            <i class="fas fa-edit mr-1"></i> Edit this design
+                        </a>
+                    @endif
+                    <a href="{{ route('school.certificate-templates.create', ['category' => 'marksheet']) }}"
+                       class="btn btn-sm btn-outline-secondary" target="_blank">
+                        <i class="fas fa-plus mr-1"></i> Create a new design
+                    </a>
+                </div>
             </div>
 
             <div class="form-group">

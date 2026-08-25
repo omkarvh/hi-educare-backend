@@ -72,6 +72,7 @@ class FeeClasswiseHandler extends AbstractIntentHandler
             DB::raw('SUM(student_fees.due_amount) as total_due')
         )
         ->groupBy('school_classes.id', 'school_classes.name')
+        ->orderByRaw('MIN(' . \App\Models\SchoolClass::levelOrderSql() . ')')
         ->orderBy('school_classes.name')
         ->get();
 

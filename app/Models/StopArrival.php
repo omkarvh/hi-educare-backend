@@ -13,8 +13,12 @@ class StopArrival extends Model
 
     protected $fillable = [
         'vehicle_id',
+        'vehicle_trip_id',
         'route_stop_id',
         'trip_date',
+        'source',
+        'arrival_lat',
+        'arrival_lng',
         'arrived_at',
         'departed_at',
     ];

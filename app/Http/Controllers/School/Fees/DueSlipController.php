@@ -95,7 +95,7 @@ class DueSlipController extends Controller
      */
     public function history(Request $request)
     {
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         return view('school.fees.due-slips.history', compact('classes'));
     }
 

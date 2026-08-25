@@ -17,6 +17,7 @@ class StudentFee extends Model implements \OwenIt\Auditing\Contracts\Auditable
      * @var array<int, string>
      */
     protected $fillable = [
+        'school_id',
         'student_id',
         'fee_group_id',
         'total_amount',
@@ -25,6 +26,33 @@ class StudentFee extends Model implements \OwenIt\Auditing\Contracts\Auditable
         'due_amount',
         'status',
     ];
+
+    /**
+     * Last-resort tenancy backstop.
+     *
+     * BelongsToSchool fills school_id from the *authenticated user*, which does
+     * not exist inside a queued job, a console command or a scheduled task. The
+     * column is NOT NULL with no default, so a caller that forgets it gets a raw
+     * "SQLSTATE[HY000] 1364 Field 'school_id' doesn't have a default value" —
+     * which is exactly how bulk import with default fee groups used to fail.
+     * The student owns the answer, so take it from there.
+     *
+     * NOTE: boot(), not booted(). BelongsToSchool::booted() is where SchoolScope
+     * is registered, and defining booted() here would silently replace it and
+     * break tenant isolation for this model.
+     */
+    protected static function boot()
+    {
+        parent::boot();
+
+        static::creating(function (StudentFee $fee) {
+            if (empty($fee->school_id) && $fee->student_id) {
+                $fee->school_id = Student::withoutGlobalScopes()
+                    ->whereKey($fee->student_id)
+                    ->value('school_id');
+            }
+        });
+    }
 
     /**
      * Get the fee group associated with this fee record.
@@ -77,8 +105,13 @@ class StudentFee extends Model implements \OwenIt\Auditing\Contracts\Auditable
         $this->paid_amount = $totals->paid_amount ?? 0;
         $this->discount_amount = $totals->discount_amount ?? 0;
 
-        // 2. Calculate the final due amount (fine is dynamic, not stored)
-        $this->due_amount = $this->total_amount - $this->paid_amount - $this->discount_amount;
+        // 2. Calculate the final due amount (fine is dynamic, not stored).
+        // Floored at 0 to match every item-level path (which all clamp with
+        // max(0, ...)). Without the floor an overpaid group carries a negative
+        // balance that silently nets against other students in the fee reports:
+        // the Fees Dashboard sums ALL rows, so its "Total Due" would understate
+        // while Search Due Fees (rows with due > 0 only) shows the true figure.
+        $this->due_amount = max(0, $this->total_amount - $this->paid_amount - $this->discount_amount);
 
         // 3. Update the overall status
         if ($this->due_amount <= 0) {

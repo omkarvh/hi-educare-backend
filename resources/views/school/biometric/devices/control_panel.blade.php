@@ -4,7 +4,11 @@
 
 @section('content_header')
     <div class="d-flex justify-content-between align-items-center">
-        <h1 class="mb-0"><i class="fas fa-satellite-dish text-warning mr-2"></i> {{ $device->name }}</h1>
+        <h1 class="mb-0">
+            <i class="fas fa-satellite-dish text-warning mr-2"></i> {{ $device->name }}
+            @php $protoLabels = ['iclock' => 'ADMS · iclock', 'json_push' => 'JSON Webhook', 'agent' => 'Local Agent', 'camera' => 'IP Camera']; @endphp
+            <span class="badge badge-info align-middle" style="font-size:.6em;vertical-align:middle;">{{ $protoLabels[$device->effective_protocol] ?? ucfirst($device->effective_protocol) }}</span>
+        </h1>
         <div>
             <a href="{{ route('school.biometric.devices.edit', $device->id) }}" class="btn btn-warning btn-sm mr-1">
                 <i class="fas fa-edit mr-1"></i> Edit
@@ -22,7 +26,7 @@
         @include('school.biometric.devices.partials.mode_agent')
     @elseif($device->push_mode === 'push')
         @include('school.biometric.devices.partials.mode_push')
-    @elseif($device->push_mode === 'ip_camera')
+    @elseif($device->push_mode === 'camera')
         @include('school.biometric.devices.partials.mode_ip_camera')
     @else
         <div class="alert alert-warning">

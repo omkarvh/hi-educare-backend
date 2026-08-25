@@ -4,7 +4,10 @@
 <div class="row mb-2"><div class="col-sm-6"><h1 class="m-0">{{ $paper->title }} — Sections</h1></div><div class="col-sm-6"><ol class="breadcrumb float-sm-right"><li class="breadcrumb-item"><a href="{{ route('school.apps.qpg.index') }}">QPG</a></li><li class="breadcrumb-item active">Step 2</li></ol></div></div>
 @stop
 @section('content')
+@include('apps.tools.question-paper-generator.papers.wizard._steps', ['current' => 2])
+@if(session('success'))<div class="alert alert-success alert-dismissible"><button type="button" class="close" data-dismiss="alert">×</button>{{ session('success') }}</div>@endif
 @if(session('warning'))<div class="alert alert-warning alert-dismissible"><button type="button" class="close" data-dismiss="alert">×</button>{{ session('warning') }}</div>@endif
+<a href="{{ route('school.apps.qpg.papers.edit', $paper) }}" class="btn btn-outline-secondary btn-sm mb-3"><i class="fas fa-arrow-left mr-1"></i> Back to setup</a>
 <div class="card card-primary">
 <div class="card-header"><h3 class="card-title"><i class="fas fa-th-list mr-1"></i> Section Builder</h3><div class="card-tools"><span class="badge badge-light">Total Marks: {{ $paper->total_marks }}</span></div></div>
 <form method="POST" action="{{ route('school.apps.qpg.papers.store-sections', $paper) }}">@csrf

@@ -119,11 +119,13 @@ class QPGTemplateController extends Controller
     private function defaultConfig(): array
     {
         return [
-            'cover_page' => ['show' => true, 'logo_position' => 'left', 'show_watermark' => false],
-            'typography' => ['font_family' => 'Times New Roman', 'question_font_size' => 11, 'heading_font_size' => 13, 'line_spacing' => 1.5],
-            'language'   => ['bilingual_layout' => 'stacked'],
-            'sections'   => ['show_marks_breakup_header' => true, 'show_per_section_instructions' => true, 'page_break_between_sections' => false],
-            'colors'     => ['header_bg' => '#1a3c5e', 'header_text' => '#ffffff', 'section_divider' => '#1a3c5e', 'body_text' => '#000000'],
+            'cover_page'   => ['show' => true, 'logo_position' => 'left', 'show_watermark' => false],
+            'typography'   => ['font_family' => 'Times New Roman', 'question_font_size' => 11, 'heading_font_size' => 13, 'line_spacing' => 1.5],
+            'language'     => ['bilingual_layout' => 'stacked'],
+            'sections'     => ['show_marks_breakup_header' => true, 'show_per_section_instructions' => true, 'page_break_between_sections' => false, 'answer_space' => true],
+            'student_info' => ['show' => true],
+            'footer'       => ['show_page_numbers' => true],
+            'colors'       => ['header_bg' => '#1a3c5e', 'header_text' => '#ffffff', 'section_divider' => '#1a3c5e', 'body_text' => '#000000'],
         ];
     }
 
@@ -148,6 +150,13 @@ class QPGTemplateController extends Controller
                 'show_marks_breakup_header'     => (bool) $request->input('sections_show_marks', true),
                 'show_per_section_instructions'  => (bool) $request->input('sections_show_instructions', true),
                 'page_break_between_sections'    => (bool) $request->input('sections_page_break', false),
+                'answer_space'                   => (bool) $request->input('sections_answer_space', false),
+            ],
+            'student_info' => [
+                'show' => (bool) $request->input('student_info_show', true),
+            ],
+            'footer' => [
+                'show_page_numbers' => (bool) $request->input('footer_page_numbers', true),
             ],
             'colors' => [
                 'header_bg'       => $request->input('color_header_bg', '#1a3c5e'),

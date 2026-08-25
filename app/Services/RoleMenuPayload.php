@@ -5,7 +5,9 @@ namespace App\Services;
 use App\Models\RoleMenuStructure;
 use App\Services\TerminologyService;
 use App\Support\AdminMenuCache;
+use App\Support\MenuRoutePermissions;
 use Illuminate\Support\Facades\Cache;
+use Spatie\Permission\Models\Role;
 
 /**
  * Builds the DB-driven, per-role school menu payload.
@@ -40,24 +42,44 @@ class RoleMenuPayload
      */
     public function forUser($user): array
     {
-        $roles = $user->roles;
-        if ($roles->isEmpty()) {
+        $primaryRole = $user->roles->first();
+
+        if (! $primaryRole) {
             return [];
         }
-        $primaryRoleId = $roles->first()->id;
 
+        return $this->forRole((int) $primaryRole->id, $user->school);
+    }
+
+    /**
+     * The ordered menu payload for an ARBITRARY role, evaluated against one
+     * school's entitlements.
+     *
+     * Extracted from forUser() so the ERP Navigator's role switcher ("what does
+     * a teacher see?") can render another role's map without impersonating
+     * anyone. The build itself was always pure — this only widens who may ask.
+     *
+     * The school argument is deliberately explicit rather than taken from the
+     * role: roles are global, entitlements are per-school, and a preview must
+     * be evaluated against the VIEWER's school. That also means a preview can
+     * never reveal a module the school has not bought — plan features,
+     * disabled_modules and restricted_modules all still apply.
+     *
+     * @param  int  $roleId  Spatie role id.
+     * @param  \App\Models\School|null  $school  The school whose entitlements apply.
+     */
+    public function forRole(int $roleId, $school): array
+    {
         // Module visibility inputs — folded into the cache key so a plan/module
         // change automatically produces a fresh entry (no explicit invalidation).
-        $school = $user->school;
-        $plan = $school->plan;
-        $planFeatures = is_array($plan?->features) ? $plan->features : [];
-        $disabledModules = is_array($school->disabled_modules) ? $school->disabled_modules : [];
-        $restrictedModules = is_array($school->restricted_modules) ? $school->restricted_modules : [];
+        $planFeatures = is_array($school?->plan?->features) ? $school->plan->features : [];
+        $disabledModules = is_array($school?->disabled_modules) ? $school->disabled_modules : [];
+        $restrictedModules = is_array($school?->restricted_modules) ? $school->restricted_modules : [];
 
         $signature = md5(json_encode([$planFeatures, $disabledModules, $restrictedModules]));
-        $key = AdminMenuCache::payloadKey($primaryRoleId, $signature);
+        $key = AdminMenuCache::payloadKey($roleId, $signature);
 
-        $builder = fn () => $this->buildRoleMenuPayload($primaryRoleId, $planFeatures, $disabledModules, $restrictedModules);
+        $builder = fn () => $this->buildRoleMenuPayload($roleId, $planFeatures, $disabledModules, $restrictedModules);
 
         try {
             $payload = Cache::remember($key, now()->addHour(), $builder);
@@ -129,6 +151,31 @@ class RoleMenuPayload
             ->orderBy('order')
             ->get();
 
+        // --- PERMISSION-DERIVED FALLBACK ---------------------------------
+        // The sidebar is normally driven purely by role_menu_structure, which
+        // ONLY the superadmin Menu Builder writes. A role created from
+        // School > Roles therefore has no layout at all, and its users get an
+        // empty sidebar (and an empty dashboard action catalog) no matter how
+        // many permissions were ticked. When that happens, borrow a populated
+        // role's layout and keep only the entries this role can actually
+        // reach, so a new role is usable the moment it is created. A superadmin
+        // can still curate it afterwards in the Menu Builder — the moment real
+        // rows exist for the role, they win.
+        $heldPermissions = null;
+        if ($menuStructure->isEmpty()) {
+            $templateRoleId = $this->fallbackTemplateRoleId($primaryRoleId);
+            if (!$templateRoleId) {
+                return [];
+            }
+
+            $heldPermissions = Role::find($primaryRoleId)?->permissions->pluck('name')->all() ?? [];
+
+            $menuStructure = RoleMenuStructure::with('menuItem')
+                ->where('role_id', $templateRoleId)
+                ->orderBy('order')
+                ->get();
+        }
+
         // Group the items by their parent_id for easy lookup.
         $groupedItems = $menuStructure->groupBy('parent_id');
 
@@ -138,7 +185,7 @@ class RoleMenuPayload
         $payload = [];
         if ($topLevelItems) {
             foreach ($topLevelItems as $item) {
-                $menuArray = $this->buildMenuItem($item, $groupedItems, $payload, $planFeatures, $disabledModules, $restrictedModules, $moduleConfig);
+                $menuArray = $this->buildMenuItem($item, $groupedItems, $payload, $planFeatures, $disabledModules, $restrictedModules, $moduleConfig, $heldPermissions);
                 if ($menuArray) {
                     $payload[] = $menuArray;
                 }
@@ -149,13 +196,42 @@ class RoleMenuPayload
     }
 
     /**
+     * The role whose menu layout is borrowed when a role has none of its own.
+     *
+     * Prefers school_admin (the widest, hand-curated layout, so the filtered
+     * result keeps sensible headers and ordering) and otherwise falls back to
+     * whichever role has the most rows.
+     */
+    private function fallbackTemplateRoleId(int $excludeRoleId): ?int
+    {
+        $adminRoleId = Role::where('name', 'school_admin')->where('guard_name', 'web')->value('id');
+
+        if ($adminRoleId
+            && $adminRoleId != $excludeRoleId
+            && RoleMenuStructure::where('role_id', $adminRoleId)->exists()) {
+            return (int) $adminRoleId;
+        }
+
+        $richest = RoleMenuStructure::where('role_id', '!=', $excludeRoleId)
+            ->groupBy('role_id')
+            ->orderByRaw('COUNT(*) DESC')
+            ->value('role_id');
+
+        return $richest ? (int) $richest : null;
+    }
+
+    /**
      * Recursively builds a single menu item and its children.
      *
      * Header items append themselves (and their visible children) directly to
      * $payload, mirroring the previous direct-to-$event behaviour; regular items
      * return their array for the caller to append.
+     *
+     * @param list<string>|null $heldPermissions Non-null only on the borrowed-layout
+     *        fallback path, where every leaf is additionally filtered against the
+     *        permissions the role actually holds.
      */
-    private function buildMenuItem($item, $groupedItems, array &$payload, $planFeatures, $disabledModules, $restrictedModules, $moduleConfig)
+    private function buildMenuItem($item, $groupedItems, array &$payload, $planFeatures, $disabledModules, $restrictedModules, $moduleConfig, ?array $heldPermissions = null)
     {
         if (!$item || !$item->menuItem) {
             return null;
@@ -187,7 +263,7 @@ class RoleMenuPayload
             $visibleChildren = [];
             if ($children) {
                 foreach ($children as $child) {
-                    $childArray = $this->buildMenuItem($child, $groupedItems, $payload, $planFeatures, $disabledModules, $restrictedModules, $moduleConfig);
+                    $childArray = $this->buildMenuItem($child, $groupedItems, $payload, $planFeatures, $disabledModules, $restrictedModules, $moduleConfig, $heldPermissions);
                     if ($childArray) {
                         $visibleChildren[] = $childArray;
                     }
@@ -217,7 +293,7 @@ class RoleMenuPayload
             $submenu = [];
             foreach ($children as $child) {
                 // Recursively build the submenu item.
-                $submenuItem = $this->buildMenuItem($child, $groupedItems, $payload, $planFeatures, $disabledModules, $restrictedModules, $moduleConfig);
+                $submenuItem = $this->buildMenuItem($child, $groupedItems, $payload, $planFeatures, $disabledModules, $restrictedModules, $moduleConfig, $heldPermissions);
                 if ($submenuItem) {
                     $submenu[] = $submenuItem;
                 }
@@ -226,12 +302,21 @@ class RoleMenuPayload
             if (!empty($submenu)) {
                 $menuArray['submenu'] = $submenu;
                 unset($menuArray['route']); // Parents with submenus shouldn't have a route.
-            } else {
-                // If it has children but none are visible, and it doesn't have a route itself, hide it
-                if (empty($menuArray['route'])) {
-                    return null;
-                }
+
+                return $menuArray;
             }
+
+            // If it has children but none are visible, and it doesn't have a route itself, hide it
+            if (empty($menuArray['route'])) {
+                return null;
+            }
+        }
+
+        // Leaf item (or a parent whose children were all filtered out but which
+        // still has a route of its own). On the borrowed-layout fallback path,
+        // keep it only if the role can actually reach the screen behind it.
+        if ($heldPermissions !== null && !MenuRoutePermissions::allows($menuArray['route'] ?? null, $heldPermissions)) {
+            return null;
         }
 
         return $menuArray;

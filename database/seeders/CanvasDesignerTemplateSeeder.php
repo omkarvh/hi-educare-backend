@@ -13,9 +13,9 @@ use Illuminate\Support\Str;
  * Canvas Designer gallery (plan doc §5 F4): polished fabric-JSON card designs
  * that open in the full-screen designer when picked from the gallery.
  *
- * Thumbnails are rendered headlessly with Browsershot (same engine as the
+ * Thumbnails are rendered headlessly through the PDF engine (same one as the
  * Strategy-B print renderer): the design JSON + inlined fabric.js paint onto a
- * StaticCanvas, and the slot element is screenshotted. If Browsershot is
+ * StaticCanvas, and the slot element is screenshotted. If no browser is
  * unavailable the rows still seed (without thumbnails).
  *
  * Idempotent: rows are keyed by name (updateOrCreate) and thumbnails are
@@ -68,7 +68,7 @@ class CanvasDesignerTemplateSeeder extends Seeder
     }
 
     // ─────────────────────────────────────────────────────────────────────
-    // Thumbnail rendering (Browsershot screenshot of a fabric StaticCanvas)
+    // Thumbnail rendering (element screenshot of a fabric StaticCanvas)
     // ─────────────────────────────────────────────────────────────────────
 
     private function renderThumbnail(array $design): ?string
@@ -120,32 +120,22 @@ class CanvasDesignerTemplateSeeder extends Seeder
 </body></html>
 HTML;
 
-        $tmp = tempnam(sys_get_temp_dir(), 'cdt_') . '.png';
-        // The inlined fabric lib trips Browsershot::html()'s unsafe-substring
-        // scan, so the page is loaded from a temp file (all srcs are base64).
-        $tmpHtml = tempnam(sys_get_temp_dir(), 'cdt_') . '.html';
-        file_put_contents($tmpHtml, $html);
+        // The clip is taken from #slot's BORDER box, matching what Browsershot's
+        // select() used to capture. All srcs are already base64, so the page
+        // needs no network.
+        $png = app(\App\Services\Pdf\PdfRenderer::class)->image($html, [
+            'viewport'        => [$slotW + 16, $slotH + 16],
+            'selector'        => '#slot',
+            'waitForFunction' => 'window.__done === true',
+            'imageType'       => 'png',
+        ]);
 
-        try {
-            $browsershot = (new \Spatie\Browsershot\Browsershot)->setHtmlFromFilePath($tmpHtml);
-            $this->configureBrowsershot($browsershot);
-            $browsershot
-                ->windowSize($slotW + 16, $slotH + 16)
-                ->select('#slot')
-                ->waitForFunction('window.__done === true')
-                ->save($tmp);
-        } finally {
-            @unlink($tmpHtml);
-        }
-
-        if (!file_exists($tmp) || filesize($tmp) < 100) {
-            @unlink($tmp);
+        if (strlen($png) < 100) {
             return null;
         }
 
         $path = 'template-thumbnails/canvas-' . Str::slug($design['name']) . '.png';
-        Storage::disk('public')->put($path, file_get_contents($tmp));
-        @unlink($tmp);
+        Storage::disk('public')->put($path, $png);
 
         return $path;
     }

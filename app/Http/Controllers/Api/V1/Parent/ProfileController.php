@@ -3,23 +3,25 @@
 namespace App\Http\Controllers\Api\V1\Parent;
 
 use App\Http\Controllers\Controller;
-use App\Models\Student;
+use App\Traits\AuthorizesParentStudent;
 use Illuminate\Http\Request;
 use App\Http\Resources\StudentProfileResource; // Re-using the detailed resource
 
 class ProfileController extends Controller
 {
+    use AuthorizesParentStudent;
+
     /**
      * Display a detailed profile of the selected student.
      */
     public function show(Request $request)
     {
         $request->validate(['student_id' => 'required|exists:students,id']);
-        $studentId = $request->input('student_id');
-        $user = $request->user();
 
-        // Security Check: You can enhance this to ensure the student belongs to the parent
-        $student = Student::where('id', $studentId)->where('school_id', $user->school_id)->firstOrFail();
+        // The guardian check the old comment here asked for. Was school-scoped only,
+        // so any parent could read another family's child profile — which includes
+        // guardian contact details and fee totals.
+        $student = $this->authorizeStudent($request);
 
         // Load all necessary data efficiently
         $student->load([

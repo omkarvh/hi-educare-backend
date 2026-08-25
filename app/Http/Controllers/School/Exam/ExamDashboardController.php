@@ -157,6 +157,7 @@ class ExamDashboardController extends Controller
                 ->selectRaw('SUM(CASE WHEN exam_marks.marks_obtained >= exam_mark_distributions.passing_marks THEN 1 ELSE 0 END) as passed')
                 ->selectRaw('SUM(CASE WHEN exam_marks.marks_obtained < exam_mark_distributions.passing_marks THEN 1 ELSE 0 END) as failed')
                 ->groupBy('school_classes.name')
+                ->orderByRaw('MIN(' . \App\Models\SchoolClass::levelOrderSql() . ')')
                 ->orderBy('school_classes.name')
                 ->get();
 

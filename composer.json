@@ -11,6 +11,7 @@
     "require": {
         "php": ">=8.3 <8.5",
         "barryvdh/laravel-dompdf": "^3.1",
+        "chrome-php/chrome": "^1.16",
         "coding-libs/zkteco-php": "^0.0.34",
         "doctrine/dbal": "^4.3",
         "fakerphp/faker": "^1.23",

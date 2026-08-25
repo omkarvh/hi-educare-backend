@@ -8,6 +8,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libicu-dev libzip-dev libpng-dev libjpeg-dev libfreetype6-dev \
         libonig-dev zip unzip git curl \
         chromium fonts-liberation \
+        fonts-noto-core fonts-noto-color-emoji fonts-noto-devanagari fonts-indic \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install -j"$(nproc)" \
         pdo_mysql mysqli mbstring gd zip intl bcmath sockets exif pcntl opcache \
@@ -21,9 +22,21 @@ RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
 # --- Composer ---
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
-# Browsershot: use the system Chromium instead of downloading one via puppeteer
+# v3.6.0 renders PDFs through chrome-php (PHP drives Chrome over the DevTools
+# protocol) instead of Node + Puppeteer. The system Chromium serves both.
+#
+# BROWSERSHOT_CHROME_PATH stays so PDF_DRIVER=browsershot remains a working
+# rollback. PDF_CHROME_PATH would fall back to it anyway; set explicitly so it
+# is obvious which binary renders.
+#
+# Debian's chromium is a real .deb, not the Ubuntu snap stub that cannot launch
+# from inside a service — this path is safe in a container.
 ENV PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true \
-    BROWSERSHOT_CHROME_PATH=/usr/bin/chromium
+    BROWSERSHOT_CHROME_PATH=/usr/bin/chromium \
+    PDF_DRIVER=chrome \
+    PDF_CHROME_PATH=/usr/bin/chromium \
+    PDF_CHROME_NO_SANDBOX=true \
+    PDF_CHROME_FLAGS=--disable-dev-shm-usage
 
 WORKDIR /var/www/html
 

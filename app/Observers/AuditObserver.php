@@ -68,10 +68,24 @@ class AuditObserver
             /** @var Homework $homework */
             $homework = $audit->auditable;
 
-            $students = Student::whereHas('sessions', function ($query) use ($homework) {
-                $query->where('school_class_id', $homework->school_class_id)
-                    ->where('section_id', $homework->section_id);
-            })->with('parent.user')->get();
+            // Section ids outlive the year they were created in. Without a session
+            // filter this fanned homework out to every cohort that ever sat in the
+            // section — including families who left years ago. Roster-scoped to the
+            // school's current session, so a recorded exit stops the pushes too.
+            $currentSessionId = \App\Models\AcademicSession::where('school_id', $homework->school_id)
+                ->where('is_current', true)
+                ->value('id');
+
+            if (! $currentSessionId) {
+                return;
+            }
+
+            $students = Student::whereOnRoster($currentSessionId)
+                ->whereHas('sessions', function ($query) use ($homework, $currentSessionId) {
+                    $query->where('school_class_id', $homework->school_class_id)
+                        ->where('section_id', $homework->section_id)
+                        ->where('academic_session_id', $currentSessionId);
+                })->with('parent.user')->get();
 
             $parentUsers = $students->pluck('parent.user')->filter()->unique('id');
 

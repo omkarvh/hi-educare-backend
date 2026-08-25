@@ -112,6 +112,7 @@ class ReportController extends Controller
             // The section's register for the requested session — bulk CBC report cards
             // for a past year cover everyone who was in that section that year.
             $students = Student::onRegister($sessionId)
+                ->withoutExited()
                 ->where(Student::ENROLLMENT_ALIAS . '.section_id', $section->id)
                 ->orderBy('students.first_name')
                 ->get();

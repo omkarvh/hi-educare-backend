@@ -59,6 +59,12 @@
             border-color: #d6e9c6;
         }
 
+        .alert-warning {
+            color: #8a6d3b;
+            background-color: #fcf8e3;
+            border-color: #faebcc;
+        }
+
         @media print {
 
             .controls,
@@ -81,6 +87,7 @@
 <body>
     @if(session('error'))<div class="alert alert-danger" style="margin: 20px; text-align: center;">{{ session('error') }}</div>@endif
     @if(session('success'))<div class="alert alert-success" style="margin: 20px; text-align: center;">{{ session('success') }}</div>@endif
+    @if(!empty($enrollmentLabel))<div class="alert alert-warning" style="margin: 20px; text-align: center;"><strong>Heads-up:</strong> {{ $student->full_name }} is marked <strong>{{ $enrollmentLabel }}</strong> in this session — this marksheet is being generated from the class register. (This note is hidden when you print.)</div>@endif
     <div class="controls">
         <a href="javascript:window.print()" class="btn">Print Marksheet</a>
         <!--a href="javascript:window.print()" class="btn">Print Marksheet</a-->

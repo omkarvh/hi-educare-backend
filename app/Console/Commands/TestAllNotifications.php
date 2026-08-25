@@ -126,7 +126,8 @@ class TestAllNotifications extends Command
             'admin_leave_request',
             'fee_reminder_due',
             'ptm_scheduled',
-            'lesson_plan_reminder'
+            'lesson_plan_reminder',
+            'lead_application_request'
         ];
         foreach ($types as $typeName) {
             $type = NotificationType::where('name', $typeName)->first();

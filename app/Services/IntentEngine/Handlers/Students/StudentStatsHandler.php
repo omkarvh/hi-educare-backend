@@ -91,7 +91,8 @@ class StudentStatsHandler extends AbstractIntentHandler
                 DB::raw('COUNT(*) as count')
             )
             ->groupBy('school_classes.name', 'sections.name')
-            ->orderBy('school_classes.name')
+            ->orderByRaw('MIN(' . \App\Models\SchoolClass::levelOrderSql() . ')')
+            ->orderBy('school_classes.name')->orderBy('sections.name')
             ->limit(20)
             ->get()
             ->map(fn($row) => [

@@ -52,6 +52,23 @@ class StudentDashboardController extends Controller
             ->whereMonth('record_date', $today->month)
             ->count();
 
+        // Students missing a profile photo — scoped to what THIS user can act on
+        // (whole school for admins, own allotted sections for teachers), so the
+        // number on the card matches the list they can actually fix.
+        $canAllPhoto = $user->can('student.photo.update');
+        $canOwnPhoto = $user->can('student.photo.update.own');
+        $studentsWithoutPhoto = 0;
+        if ($canAllPhoto || $canOwnPhoto) {
+            $missingQuery = Student::where('school_id', $schoolId)
+                ->where('status', 'active')
+                ->where(fn ($w) => $w->whereNull('photo')->orWhere('photo', ''));
+            if (! $canAllPhoto) {
+                $sectionIds = $user->staff?->getAllottedSectionIds() ?? collect();
+                $missingQuery->whereHas('currentSession', fn ($s) => $s->whereIn('section_id', $sectionIds));
+            }
+            $studentsWithoutPhoto = $missingQuery->count();
+        }
+
         // --- Students by Class (doughnut chart) ---
         $currentSessionId = \App\Support\AcademicContext::getSessionId()
             ?? optional(\App\Models\AcademicSession::where('is_current', true)->first())->id;
@@ -140,6 +157,7 @@ class StudentDashboardController extends Controller
                 'present_today' => $presentToday,
                 'absent_today' => $absentToday,
                 'behavior_this_month' => $behaviorThisMonth,
+                'students_without_photo' => $studentsWithoutPhoto,
                 'class_breakdown' => $classBreakdown,
                 'gender_breakdown' => $genderBreakdown,
                 'recent_activity' => $recentActivity,

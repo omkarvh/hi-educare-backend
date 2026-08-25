@@ -249,6 +249,11 @@
         <a href="{{ route('school.students.bulk-document-upload.create') }}" class="btn tpl-btn-ghost">
             <i class="fas fa-file-alt mr-1"></i> Bulk Docs
         </a>
+        @can('student.manage')
+        <button type="button" class="btn tpl-btn-ghost" data-toggle="modal" data-target="#bulkCredentialsModal">
+            <i class="fas fa-key mr-1"></i> Credentials
+        </button>
+        @endcan
     </div>
     @endcan
 </div>
@@ -388,23 +393,7 @@
     </div>
 </div>
 
-<div class="modal fade" id="disableStudentModal">
-    <div class="modal-dialog">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title">Disable Student</h5><button type="button" class="close" data-dismiss="modal">&times;</button>
-            </div>
-            <form method="POST" id="disable-student-form"> @csrf
-                <div class="modal-body">
-                    <p>Are you sure you want to disable this student's record?</p>
-                    <div class="form-group"><label>Reason for Leaving (Optional)</label><textarea name="reason_for_leaving" class="form-control" rows="3"></textarea></div>
-                    <input type="hidden" name="status" value="inactive">
-                </div>
-                <div class="modal-footer"><button type="submit" class="btn btn-warning">Confirm Disable</button></div>
-            </form>
-        </div>
-    </div>
-</div>
+@include('school.student.partials._exit_modal')
 
 @if(Auth::user()->hasRole('school_admin'))
 <div class="modal fade" id="bulkEditModal">
@@ -437,6 +426,91 @@
         </div>
     </div>
 </div>
+
+{{-- Bulk Credentials: download slips / spreadsheet or send logins in bulk --}}
+@can('student.manage')
+<div class="modal fade" id="bulkCredentialsModal">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header" style="background: var(--tpl-primary); color:#fff;">
+                <h5 class="modal-title"><i class="fas fa-key mr-1"></i> Student &amp; Parent Credentials</h5>
+                <button type="button" class="close text-white" data-dismiss="modal">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-row">
+                    {{-- Who --}}
+                    <div class="form-group col-md-6">
+                        <label class="font-weight-bold">Accounts</label>
+                        <select id="bc-who" class="form-control form-control-sm">
+                            <option value="both">Student &amp; Parent</option>
+                            <option value="student">Student only</option>
+                            <option value="parent">Parent only</option>
+                        </select>
+                    </div>
+                    {{-- Scope --}}
+                    <div class="form-group col-md-6">
+                        <label class="font-weight-bold">Which students</label>
+                        <select id="bc-scope" class="form-control form-control-sm">
+                            <option value="selected">Selected rows only</option>
+                            <option value="class">A whole @term('class')</option>
+                            <option value="all">All students (current session)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group col-md-6" id="bc-class-wrap" style="display:none;">
+                        <label class="font-weight-bold">@term('class')</label>
+                        <select id="bc-class" class="form-control form-control-sm">
+                            <option value="">-- Select @term('class') --</option>
+                            @foreach($classes as $class)
+                                <option value="{{ $class->id }}">{{ $class->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="form-group col-md-6">
+                        <label class="font-weight-bold d-block">Password handling</label>
+                        <div class="custom-control custom-checkbox">
+                            <input type="checkbox" class="custom-control-input" id="bc-only-new" checked>
+                            <label class="custom-control-label" for="bc-only-new">Only students who never logged in</label>
+                        </div>
+                        <div class="custom-control custom-checkbox">
+                            <input type="checkbox" class="custom-control-input" id="bc-force-reset">
+                            <label class="custom-control-label" for="bc-force-reset">Force reset password to default</label>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="alert alert-info py-2 small mb-0">
+                    <i class="fas fa-info-circle"></i>
+                    Passwords are the import-time defaults (student = admission no + date of birth, parent = mobile number).
+                    Students who already logged in are skipped unless you tick <strong>Force reset</strong>.
+                    Downloaded files contain live passwords — handle them confidentially.
+                </div>
+            </div>
+            <div class="modal-footer d-flex flex-wrap" style="gap:8px;">
+                <button type="button" class="btn btn-outline-danger" data-bc-action="export" data-format="pdf">
+                    <i class="fas fa-file-pdf mr-1"></i> Download PDF slips
+                </button>
+                <button type="button" class="btn btn-outline-success" data-bc-action="export" data-format="csv">
+                    <i class="fas fa-file-csv mr-1"></i> Download CSV
+                </button>
+                <div class="dropdown">
+                    <button class="btn tpl-btn-primary dropdown-toggle" type="button" data-toggle="dropdown">
+                        <i class="fas fa-paper-plane mr-1"></i> Send
+                    </button>
+                    <div class="dropdown-menu dropdown-menu-right">
+                        <a class="dropdown-item" href="#" data-bc-action="send" data-channel="all">All channels</a>
+                        <a class="dropdown-item" href="#" data-bc-action="send" data-channel="email">Email only</a>
+                        <a class="dropdown-item" href="#" data-bc-action="send" data-channel="sms">SMS only</a>
+                        <a class="dropdown-item" href="#" data-bc-action="send" data-channel="whatsapp">WhatsApp only</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+@endcan
 @endif
 @stop
 
@@ -689,12 +763,7 @@
             fetchSections($(this).val());
         });
 
-        // Setup for Disable Student Modal
-        $(document).on('click', '.disable-btn', function() {
-            let studentId = $(this).data('student-id');
-            let actionUrl = `{{ url('school/students') }}/${studentId}/update-status`;
-            $('#disable-student-form').attr('action', actionUrl);
-        });
+        // The hold/exit modal owns its own wiring — see partials/_exit_modal.blade.php
 
         @if(Auth::user()->hasRole('school_admin'))
         
@@ -782,6 +851,56 @@
         $('#bulk-edit-btn').on('click', function(e) {
             e.preventDefault();
             $('#bulkEditModal').modal('show');
+        });
+
+        // ---- Bulk Credentials ----
+        $('#bc-scope').on('change', function () {
+            $('#bc-class-wrap').toggle($(this).val() === 'class');
+        });
+
+        function submitBulkCredentials(action, extra) {
+            var scope = $('#bc-scope').val();
+            if (scope === 'selected' && getSelectedIds().length === 0) {
+                showDynamicAlert('warning', 'Select at least one student, or switch "Which students" to a class or all.');
+                return;
+            }
+            if (scope === 'class' && !$('#bc-class').val()) {
+                showDynamicAlert('warning', 'Please choose a ' + "{{ strtolower(term('class')) }}" + '.');
+                return;
+            }
+
+            var url = action === 'send'
+                ? "{{ route('school.students.bulk-credentials.send') }}"
+                : "{{ route('school.students.bulk-credentials.export') }}";
+
+            var $form = $('<form>', { method: 'POST', action: url });
+            $form.append($('<input>', { type: 'hidden', name: '_token', value: "{{ csrf_token() }}" }));
+            $form.append($('<input>', { type: 'hidden', name: 'scope', value: scope }));
+            $form.append($('<input>', { type: 'hidden', name: 'who', value: $('#bc-who').val() }));
+            $form.append($('<input>', { type: 'hidden', name: 'only_new', value: $('#bc-only-new').is(':checked') ? 1 : 0 }));
+            $form.append($('<input>', { type: 'hidden', name: 'force_reset', value: $('#bc-force-reset').is(':checked') ? 1 : 0 }));
+            if (scope === 'class') {
+                $form.append($('<input>', { type: 'hidden', name: 'class_id', value: $('#bc-class').val() }));
+            }
+            if (scope === 'selected') {
+                getSelectedIds().forEach(function (id) {
+                    $form.append($('<input>', { type: 'hidden', name: 'ids[]', value: id }));
+                });
+            }
+            $.each(extra || {}, function (k, v) {
+                $form.append($('<input>', { type: 'hidden', name: k, value: v }));
+            });
+
+            $('#bulkCredentialsModal').modal('hide');
+            $form.appendTo('body').submit();
+        }
+
+        $('#bulkCredentialsModal').on('click', '[data-bc-action="export"]', function () {
+            submitBulkCredentials('export', { format: $(this).data('format') });
+        });
+        $('#bulkCredentialsModal').on('click', '[data-bc-action="send"]', function (e) {
+            e.preventDefault();
+            submitBulkCredentials('send', { channel: $(this).data('channel') });
         });
         @endif
     });

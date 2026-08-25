@@ -59,6 +59,11 @@
                         </select>
                     </div>
                 </div>
+                <div class="col-md-3">
+                    <div class="form-group">
+                        @include('school.exams.partials.enrollment_scope_filter', ['scope' => $enrollmentScope ?? 'register'])
+                    </div>
+                </div>
                 <div class="col-md-3 align-self-end">
                     <div class="form-group">
                         <button type="submit" class="btn btn-primary btn-block"><i class="fas fa-search mr-1"></i>Search Students</button>
@@ -103,7 +108,7 @@
                             <td>{{ $loop->iteration }}</td>
                             <td><span class="badge badge-secondary">{{ $student->roll_no ?? '--' }}</span></td>
                             <td><code>{{ $student->admission_no ?? '--' }}</code></td>
-                            <td class="font-weight-bold">{{ $student->full_name }}</td>
+                            <td class="font-weight-bold">{{ $student->full_name }}@include('school.exams.partials.enrollment_badge', ['student' => $student])</td>
                             @foreach($cocurricularAreas as $area)
                             @php
                             $gradeKey = $student->id . '-' . $area->id;

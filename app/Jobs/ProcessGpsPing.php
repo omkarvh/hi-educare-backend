@@ -14,6 +14,7 @@ use App\Models\ProximityAlert;
 use App\Models\StudentTransport;
 use App\Models\TransportRoute;
 use App\Models\School;
+use App\Models\VehicleTrip;
 use App\Jobs\SendProximityAlert;
 use Illuminate\Support\Facades\Log;
 
@@ -54,17 +55,48 @@ class ProcessGpsPing implements ShouldQueue
                 return;
             }
 
-            // 2. Save Location Data
+            // 2. Bind this ping to the bus's open trip, so breadcrumbs group per
+            //    run (map replay, distance, punctuality). Null for a hardware
+            //    tracker with no trip open — the ping is still recorded.
+            $trip = VehicleTrip::withoutGlobalScopes()
+                ->where('vehicle_id', $vehicle->id)
+                ->where('status', VehicleTrip::STATUS_IN_PROGRESS)
+                ->latest('started_at')
+                ->first();
+
+            // 3. Save Location Data.
+            //    recorded_at comes from the DEVICE when supplied: a batch
+            //    flushed after an offline stretch must reconstruct the real
+            //    trail, not collapse every queued ping onto the moment the
+            //    phone regained signal.
+            //
+            //    It MUST be converted into the app timezone before it is
+            //    stored. The driver app sends ISO-8601 in UTC (`...Z`), and
+            //    Carbon::parse keeps that instant in UTC — Eloquent then writes
+            //    the UTC wall-clock into a column every other writer fills with
+            //    `now()`, i.e. local time. On an Asia/Kolkata deployment that
+            //    filed every ping 5h30m in the past, which silently:
+            //      - put pings on the PREVIOUS DATE, so the Trip Timeline's
+            //        whereDate() found nothing for a run that had just happened;
+            //      - made Live Ops compute a ping age of 330+ minutes, flagging
+            //        every healthy bus as silent;
+            //      - showed parents a stale "last seen" time.
+            //    A naive string with no offset still parses as app-timezone, so
+            //    hardware trackers that post local time are unaffected.
             VehicleTracking::create([
                 'vehicle_id' => $vehicle->id,
+                'vehicle_trip_id' => $trip?->id,
                 'latitude' => $this->data['lat'],
                 'longitude' => $this->data['lng'],
                 'speed' => $this->data['speed'] ?? 0,
-                'recorded_at' => now(),
+                'recorded_at' => !empty($this->data['recorded_at'])
+                    ? \Carbon\Carbon::parse($this->data['recorded_at'])
+                        ->setTimezone(config('app.timezone'))
+                    : now(),
             ]);
 
-            // 3. Detect Stop Arrivals/Departures
-            $this->detectStopEvents($vehicle, (float)$this->data['lat'], (float)$this->data['lng']);
+            // 4. Detect Stop Arrivals/Departures
+            $this->detectStopEvents($vehicle, (float)$this->data['lat'], (float)$this->data['lng'], $trip);
         } catch (\Exception $e) {
             Log::error('ProcessGpsPing Error: ' . $e->getMessage());
         }
@@ -72,17 +104,35 @@ class ProcessGpsPing implements ShouldQueue
 
     /**
      * Detect if the bus has arrived at or departed from any route stop.
+     *
+     * A vehicle may serve MORE THAN ONE route (e.g. Route A on the morning
+     * pickup, Route B on the afternoon drop). This used to take ->first() only,
+     * so every stop on every other route of the same bus was invisible: no
+     * arrival was recorded and no parent on those stops was ever alerted.
+     * We now geofence against the stops of ALL of the vehicle's routes.
      */
-    private function detectStopEvents(Vehicle $vehicle, float $lat, float $lng): void
+    private function detectStopEvents(Vehicle $vehicle, float $lat, float $lng, ?VehicleTrip $trip = null): void
     {
         try {
-            $route = TransportRoute::withoutGlobalScopes()
+            // Always geofence against EVERY route on the vehicle, even when the
+            // open trip names one.
+            //
+            // Narrowing to the trip's route looks tidier but fails badly: the
+            // route is often inferred rather than chosen (§2.1 — simple mode has
+            // no picker), so a wrong guess would silently stop detecting
+            // arrivals AND stop the proximity alerts parents actually rely on.
+            // A spurious arrival for a stop the bus merely drove past is a far
+            // cheaper error than a parent never being told the bus is coming.
+            $routes = TransportRoute::withoutGlobalScopes()
                 ->where('vehicle_id', $vehicle->id)
-                ->first();
+                ->with('stops')
+                ->get();
 
-            if (!$route) return;
+            if ($routes->isEmpty()) return;
 
-            $stops = $route->stops;
+            // Stops are owned by exactly one route (route_stops.transport_route_id),
+            // so ids stay unique across the merge — no de-duplication needed.
+            $stops = $routes->flatMap->stops;
             if ($stops->isEmpty()) return;
 
             $today = now()->toDateString();
@@ -99,7 +149,11 @@ class ProcessGpsPing implements ShouldQueue
                 ->get()
                 ->keyBy('route_stop_id');
 
-            $studentTransports = StudentTransport::where('transport_route_id', $route->id)
+            // withoutGlobalScopes() because a sync-queue dispatch runs inside the
+            // caller's request, where an authenticated user would otherwise narrow
+            // this to their own school.
+            $studentTransports = StudentTransport::withoutGlobalScopes()
+                ->whereIn('transport_route_id', $routes->pluck('id')->toArray())
                 ->whereIn('route_stop_id', $stopIds)
                 ->get()
                 ->groupBy('route_stop_id');
@@ -121,8 +175,12 @@ class ProcessGpsPing implements ShouldQueue
                     if (!$arrival) {
                         StopArrival::create([
                             'vehicle_id' => $vehicle->id,
+                            'vehicle_trip_id' => $trip?->id,
                             'route_stop_id' => $stop->id,
                             'trip_date' => $today,
+                            'source' => 'auto_geofence',
+                            'arrival_lat' => $lat,
+                            'arrival_lng' => $lng,
                             'arrived_at' => now(),
                         ]);
                     }

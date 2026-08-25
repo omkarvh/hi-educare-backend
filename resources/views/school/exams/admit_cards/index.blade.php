@@ -15,6 +15,23 @@
 
 @section('content')
 
+{{-- This page had no flash region at all, so every back()->with('error', …) in
+     AdmitCardController — "no schedule", "all students locked", "no active
+     session" — landed on a page that showed nothing and looked like a dead
+     button. Placing/releasing a hold was equally silent. --}}
+@if(session('error'))
+    <div class="alert alert-danger alert-dismissible">
+        <button type="button" class="close" data-dismiss="alert">&times;</button>
+        <i class="fas fa-exclamation-circle mr-2"></i>{{ session('error') }}
+    </div>
+@endif
+@if(session('success'))
+    <div class="alert alert-success alert-dismissible">
+        <button type="button" class="close" data-dismiss="alert">&times;</button>
+        <i class="fas fa-check-circle mr-2"></i>{{ session('success') }}
+    </div>
+@endif
+
 @if($selectedExam)
     @php($acs = $selectedExam->admitCardSetting)
     @php($acNotReleased = $acs && !$acs->is_released)
@@ -99,15 +116,38 @@
     <div class="tpl-card-head">
         <h5 class="tpl-card-title"><i class="fas fa-users"></i> Student List</h5>
         @if(count($students) > 0)
-        <form action="{{ route('school.admit-cards.download') }}" method="POST" target="_blank">
+        <form action="{{ route('school.admit-cards.download') }}" method="POST" target="_blank" class="form-inline">
             @csrf
             <input type="hidden" name="exam_id" value="{{ $selectedExamId }}">
             <input type="hidden" name="class_id" value="{{ $selectedClassId }}">
             <input type="hidden" name="section_id" value="{{ $selectedSectionId }}">
+            {{-- Half- and quarter-page designs (the Compact Hall Ticket) are a waste
+                 of paper one to a sheet, which is what a whole class actually costs. --}}
+            <label for="per_page" class="mr-2 mb-0 text-muted small">Per sheet</label>
+            <select name="per_page" id="per_page" class="form-control form-control-sm mr-2"
+                    title="2 and 4 per sheet scale each card down to fit — nothing is cut off">
+                <option value="1">1 card — full A4</option>
+                <option value="2">2 cards — landscape, 69%</option>
+                <option value="4">4 cards — 2&times;2, 50%</option>
+            </select>
             <button type="submit" class="btn btn-success btn-sm">
                 <i class="fas fa-download"></i> Bulk Download Admit Cards
             </button>
         </form>
+        @if($hasPdfEngine ?? false)
+            {{-- Large classes time out a browser print, so offer the queued PDF too. --}}
+            <form action="{{ route('school.admit-cards.bulk-download-queued') }}" method="POST" class="form-inline ml-2">
+                @csrf
+                <input type="hidden" name="exam_id" value="{{ $selectedExamId }}">
+                <input type="hidden" name="class_id" value="{{ $selectedClassId }}">
+                <input type="hidden" name="section_id" value="{{ $selectedSectionId }}">
+                <input type="hidden" name="per_page" value="1" class="js-mirror-per-page">
+                <button type="submit" class="btn btn-outline-secondary btn-sm"
+                        title="Renders in the background and notifies you with a download link — best for large {{ terms('class', lower: true) }}">
+                    <i class="fas fa-file-pdf"></i> Generate PDF in background
+                </button>
+            </form>
+        @endif
         @endif
     </div>
     <div class="table-responsive">
@@ -203,5 +243,11 @@
             $('#section_id').append('<option value="">Select @term('section')</option>');
         }
     }
+
+    // The cards-per-sheet choice sits on the print form but applies to the queued
+    // PDF too — keep the hidden copy in step so both routes produce the same sheet.
+    $(document).on('change', '#per_page', function () {
+        $('.js-mirror-per-page').val($(this).val());
+    });
 </script>
 @stop

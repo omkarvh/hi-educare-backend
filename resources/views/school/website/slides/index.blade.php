@@ -4,11 +4,11 @@
 @section('content_header')
     <div class="swb-page-head d-flex justify-content-between align-items-center">
         <div><h1><i class="fas fa-images mr-2" style="color:var(--tpl-primary)"></i> Hero Slides</h1><p>Slides shown in the homepage hero carousel. Drag to reorder — the first slide shows first.</p></div>
-        <a href="{{ route('school.website.dashboard') }}" class="btn swb-btn-ghost"><i class="fas fa-arrow-left"></i> Dashboard</a>
     </div>
 @stop
 
 @section('content')
+    @include('school.website._tabs', ['activeTab' => 'slides'])
     @include('school.website._flash')
 
     <div class="row">

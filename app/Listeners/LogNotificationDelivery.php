@@ -4,6 +4,7 @@ namespace App\Listeners;
 
 use Illuminate\Notifications\Events\NotificationSent;
 use App\Models\NotificationDeliverabilityLog;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Log;
 
 class LogNotificationDelivery
@@ -14,6 +15,16 @@ class LogNotificationDelivery
     public function handle(NotificationSent $event): void
     {
         $notifiable = $event->notifiable;
+
+        // Not every notifiable is a school-scoped Eloquent model. Spatie's backup
+        // Notifiable and Laravel's AnonymousNotifiable (Notification::route(...))
+        // are plain objects with no primary key, so they can never produce a
+        // deliverability row (notifiable_id is NOT NULL) and reading ->id on them
+        // raises "Undefined property", which HandleExceptions promotes to a thrown
+        // ErrorException and aborts the send.
+        if (! $notifiable instanceof Model) {
+            return;
+        }
 
         // Comprehensive school_id detection
         $schoolId = $notifiable->school_id ?? null;
@@ -38,7 +49,7 @@ class LogNotificationDelivery
             // Don't warn for that normal case; it floods the log on every
             // superadmin notification.
             if (!($notifiable instanceof \App\Models\User && $notifiable->user_type === 'superadmin')) {
-                Log::warning("Communication Log: Skipped 'Sent' entry. No school_id found for " . get_class($notifiable) . " ID: " . $notifiable->id);
+                Log::warning("Communication Log: Skipped 'Sent' entry. No school_id found for " . get_class($notifiable) . " ID: " . $notifiable->getKey());
             }
             return;
         }
@@ -61,7 +72,7 @@ class LogNotificationDelivery
 
             // If still no email, use a placeholder or ID
             if (!$email) {
-                $email = "ID: " . $notifiable->id;
+                $email = "ID: " . $notifiable->getKey();
             }
 
             $channelName = class_basename($event->channel);
@@ -109,7 +120,7 @@ class LogNotificationDelivery
             NotificationDeliverabilityLog::create([
                 'school_id' => $schoolId,
                 'notifiable_type' => get_class($notifiable),
-                'notifiable_id' => $notifiable->id,
+                'notifiable_id' => $notifiable->getKey(),
                 'recipient_email' => $email,
                 'channel' => strtolower($friendlyChannel),
                 'subject' => $subject,

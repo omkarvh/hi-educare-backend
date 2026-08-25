@@ -20,16 +20,75 @@ use Illuminate\Support\Facades\DB;
  */
 class MarkSheetService
 {
+    use \App\Traits\ParsesTemplateLoops;
+
+    /**
+     * The session whose elective choices govern this run. Set at the top of
+     * generate() and read by subjectsForStudent() so every subject list on the
+     * report card reflects only the electives the student actually took.
+     */
+    private ?int $electiveSessionId = null;
+
+    /** Per-run memo of a class's full subject list, keyed by class id. */
+    private array $classSubjectsMemo = [];
+
+    /** Per-run memo of a student's ELECTIVE-FILTERED subjects, keyed by "student:class:session". */
+    private array $studentSubjectMemo = [];
+
+    /**
+     * A class's subjects, filtered down to the ones THIS student actually takes
+     * (compulsory + their chosen electives) for the run's session.
+     *
+     * This is the single choke point every subject list on the report card flows
+     * through. When no session context or no elective choice exists it returns the
+     * full class list unchanged, so classes that never used electives are untouched.
+     */
+    private function subjectsForStudent(int $studentId, int $classId): \Illuminate\Support\Collection
+    {
+        $subjects = $this->classSubjectsMemo[$classId]
+            ??= SchoolClass::with('subjects')->findOrFail($classId)->subjects;
+
+        $sessionId = $this->electiveSessionId;
+        if (!$sessionId) {
+            return $subjects;
+        }
+
+        $memoKey = $studentId . ':' . $classId . ':' . $sessionId;
+        if (isset($this->studentSubjectMemo[$memoKey])) {
+            return $this->studentSubjectMemo[$memoKey];
+        }
+
+        $student = Student::find($studentId);
+        if (!$student) {
+            return $this->studentSubjectMemo[$memoKey] = $subjects;
+        }
+
+        $filtered = $subjects
+            ->filter(fn ($subject) => $student->takesExamSubject($subject, $sessionId))
+            ->values();
+
+        return $this->studentSubjectMemo[$memoKey] = $filtered;
+    }
+
     /**
      * The main public method to generate a marksheet.
      * It orchestrates the data fetching, calculations, and HTML rendering.
      *
      * @param ReportCardSetup $setup The report card configuration to use.
      * @param Student $student The student for whom to generate the marksheet.
+     * @param int|null $sessionId The academic session governing elective choices.
+     *        Callers with an authoritative session (bulk job, past-session views)
+     *        MUST pass it; otherwise it resolves from the current/pinned session.
      * @return string The final, rendered HTML of the marksheet.
      */
-    public function generate(ReportCardSetup $setup, Student $student): string
+    public function generate(ReportCardSetup $setup, Student $student, ?int $sessionId = null): string
     {
+        // Resolve the session that governs this student's elective choices. The
+        // pinned/current session is the right default; the bulk job and past-year
+        // views pass it explicitly because no auth/pin exists in those contexts.
+        $this->electiveSessionId = $sessionId
+            ?? app(\App\Services\Academic\AcademicYearService::class)->currentId($student->school_id);
+
         $setup->load('exams', 'template');
 
         // Check for new layout types
@@ -289,7 +348,7 @@ class MarkSheetService
      */
     private function gatherStudentDataForModernLayout(ReportCardSetup $setup, Student $student, $classId, $grades)
     {
-        $subjects = SchoolClass::with('subjects')->findOrFail($classId)->subjects;
+        $subjects = $this->subjectsForStudent($student->id, $classId);
         $exams = $setup->exams;
 
         $allMarks = ExamMark::where('student_id', $student->id)
@@ -410,13 +469,15 @@ class MarkSheetService
                 ->get()
                 ->groupBy('student_id');
 
-            $subjects = SchoolClass::with('subjects')->findOrFail($classId)->subjects;
             $percentages = [];
 
-            // 4. Calculate for every student in memory (very fast)
+            // 4. Calculate for every student in memory (very fast). Each student is
+            // ranked over the subjects THEY take — a science pupil's percentage is
+            // no longer diluted by the commerce/humanities electives they skipped.
             foreach ($studentIds as $sId) {
                 $studentMarks = $allSectionMarks->get($sId) ?? collect();
-                $percentages[$sId] = $this->calculateFinalWeightedPercentage($sId, $setup, $classId, $subjects, $allDistributions, $studentMarks);
+                $studentSubjects = $this->subjectsForStudent($sId, $classId);
+                $percentages[$sId] = $this->calculateFinalWeightedPercentage($sId, $setup, $classId, $studentSubjects, $allDistributions, $studentMarks);
             }
 
             arsort($percentages);
@@ -449,7 +510,7 @@ class MarkSheetService
     {
         // === STEP 1: PREPARE ALL DATA IN ADVANCE ===
         $isSimpleSummation = $setup->exams->every(fn($exam) => (float)$exam->pivot->weightage === 100.00);
-        $subjects = SchoolClass::with('subjects')->findOrFail($classId)->subjects;
+        $subjects = $this->subjectsForStudent($studentId, $classId);
         $exams = $setup->exams;
 
         // SMART DETECTION: Check if only one exam is in the report card setup
@@ -763,7 +824,7 @@ class MarkSheetService
      */
     private function buildSingleExamMarksTable($studentId, Exam $exam, $classId, $rank, $grades): string
     {
-        $subjects = SchoolClass::with('subjects')->findOrFail($classId)->subjects;
+        $subjects = $this->subjectsForStudent($studentId, $classId);
 
         // Pre-fetch all distributions for this exam+class in one query
         $allDistributions = ExamMarkDistribution::where('exam_id', $exam->id)
@@ -1173,33 +1234,10 @@ class MarkSheetService
         return $html;
     }
 
-    /**
-     * Generic Loop Parser.
-     * Matches <!-- LOOP:KEY --> ... <!-- ENDLOOP -->
-     */
-    private function parseLoop($content, $loopKey, $dataItems, $callback)
-    {
-        // Regex to match <!-- LOOP:KEY --> ... <!-- ENDLOOP -->
-        // Supports case-insensitivity (i), spaces around identifiers (including NBSP via 'u'), and dot-matches-newline (s)
-        $pattern = '/<!--\s*LOOP:\s*' . preg_quote($loopKey, '/') . '\s*-->(.*?)<!--\s*ENDLOOP\s*-->/siu';
-
-        // Debugging: Check if pattern exists
-        if (!preg_match($pattern, $content)) {
-            \Illuminate\Support\Facades\Log::warning("MarkSheetService: Loop pattern not found for key: $loopKey", [
-                'regex' => $pattern,
-                'content_snippet' => substr($content, 0, 500)
-            ]);
-        }
-
-        return preg_replace_callback($pattern, function ($matches) use ($dataItems, $callback) {
-            $template = $matches[1];
-            $output = '';
-            foreach ($dataItems as $item) {
-                $output .= $callback($item, $template);
-            }
-            return $output;
-        }, $content);
-    }
+    // parseLoop() now lives in App\Traits\ParsesTemplateLoops (used above), so the
+    // admit card renderer shares one implementation instead of a second copy.
+    // The old version logged a warning whenever a loop key was absent, which fired
+    // on every render of a legitimate component that simply doesn't use that key.
 
     // ─────────────────────────────────────────────────────────────────────────
     // COLUMN-CONFIG DRIVEN MARKS TABLE RENDERER
@@ -1233,7 +1271,7 @@ class MarkSheetService
         $grades
     ): string {
         $exams    = $setup->exams;
-        $subjects = SchoolClass::with('subjects')->findOrFail($classId)->subjects;
+        $subjects = $this->subjectsForStudent($studentId, $classId);
 
         // ── Fetch ALL mark data in two queries ─────────────────────────────
         $allDistributions = ExamMarkDistribution::whereIn('exam_id', $exams->pluck('id'))
@@ -1693,8 +1731,11 @@ class MarkSheetService
         }
 
         $highest = 0;
-        foreach ($examHighests as $data) {
-            $highest += (float)$data['highest'];
+        foreach ($examHighests as $rows) {
+            $row = $rows->first();
+            if ($row && isset($row->highest)) {
+                $highest += (float)$row->highest;
+            }
         }
         return $this->formatMarks($highest, $setup);
     }

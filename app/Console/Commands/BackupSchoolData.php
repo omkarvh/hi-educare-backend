@@ -18,7 +18,7 @@ use App\Services\Tenancy\SchoolDataMap;
 
 class BackupSchoolData extends Command
 {
-    protected $signature = 'school:backup {--school=*} {--no-email : Skip sending email notification} {--no-summary : Skip generating financial summary}';
+    protected $signature = 'school:backup {--school=*} {--no-email : Skip sending email notification} {--no-summary : Skip generating financial summary} {--no-offsite : Skip off-site replication}';
     protected $description = 'Create a portable, schema-versioned backup for a specific school (pure PHP/PDO, no mysqldump).';
 
     /** Tenant boundary resolution is owned by the shared {@see SchoolDataMap} service. */
@@ -192,6 +192,12 @@ class BackupSchoolData extends Command
             // STAGE 9: Email
             if (!$this->option('no-email')) {
                 $this->sendBackupNotification($school, $destinationPath, $summaryData);
+            }
+
+            // STAGE 10: Off-site replication (the school's own R2 / B2 / Telegram).
+            // Runs independently of email so --no-email backups are still replicated.
+            if (!$this->option('no-offsite')) {
+                $this->replicateOffsite($school, $fullPathToZip);
             }
 
         } catch (\Exception $e) {
@@ -398,6 +404,35 @@ class BackupSchoolData extends Command
             }
         }
         return array_keys($filePaths);
+    }
+
+    /**
+     * Replicate the freshly-created backup zip to the school's own off-site
+     * destinations. Best-effort: nothing here may break the local backup.
+     */
+    protected function replicateOffsite(School $school, string $fullPathToZip): void
+    {
+        try {
+            $results = app(\App\Services\Backup\OffsiteBackupService::class)
+                ->pushForSchool($school, $fullPathToZip);
+
+            if (empty($results)) {
+                $this->line('-> Off-site: no destinations configured.');
+                return;
+            }
+
+            foreach ($results as $r) {
+                $label = "{$r['label']} ({$r['driver']})";
+                match ($r['status']) {
+                    'success' => $this->info("-> Off-site OK: {$label}"),
+                    'skipped' => $this->warn("-> Off-site skipped: {$label} — {$r['message']}"),
+                    default   => $this->error("-> Off-site FAILED: {$label} — {$r['message']}"),
+                };
+            }
+        } catch (\Throwable $e) {
+            $this->warn('-> Off-site replication error (non-critical): ' . $e->getMessage());
+            Log::error("Off-site replication failed for school #{$school->id}", ['exception' => $e]);
+        }
     }
 
     protected function sendBackupNotification(School $school, string $fullPath, array $summaryData): void

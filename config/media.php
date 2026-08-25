@@ -41,8 +41,13 @@ return [
         'staff_documents',
         'staff_employment_events',
         'homework_submissions',
+        // Question attachments are exam content: a permanent public URL to a
+        // listening clip or a diagram is a leaked paper, and the link would
+        // survive being shared long after the exam window closed.
+        'question_attachments',
         'uploaded_marksheets',
         'admission_documents',
+        'chat_attachments',
     ],
 
 ];

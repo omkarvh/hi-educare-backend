@@ -263,7 +263,8 @@
                             <tr>
                                 <td class="font-weight-bold">{{ $v->vehicle_number }}</td>
                                 <td>{{ $v->driver_name ?? 'N/A' }}</td>
-                                <td>{{ $v->transportRoutes->first()->name ?? 'Unassigned' }}</td>
+                                {{-- A vehicle can serve several routes (e.g. AM pickup + PM drop) --}}
+                                <td>{{ $v->transportRoutes->pluck('name')->filter()->implode(', ') ?: 'Unassigned' }}</td>
                                 <td>{{ $v->capacity }} Seater</td>
                                 <td>
                                     <span class="badge-status active">IN SERVICE</span>

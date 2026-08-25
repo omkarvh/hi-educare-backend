@@ -106,7 +106,7 @@ class NoticeController extends Controller
     public function create()
     {
         $user = Auth::user();
-        $classesQuery = SchoolClass::query();
+        $classesQuery = SchoolClass::orderedByLevel();
 
         // === RESTRICTION LOGIC FOR TEACHERS ===
         if ($user->user_type === 'teacher' && $user->staff) {
@@ -209,7 +209,7 @@ class NoticeController extends Controller
     public function edit(Notice $notice)
     {
         $user = Auth::user();
-        $classesQuery = SchoolClass::query();
+        $classesQuery = SchoolClass::orderedByLevel();
 
         // Security check: Teacher can only edit notices for their own classes.
         if ($user->user_type === 'teacher' && $user->staff) {

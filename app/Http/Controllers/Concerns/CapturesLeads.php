@@ -26,7 +26,7 @@ trait CapturesLeads
         return [
             'staff'   => Staff::where('school_id', $schoolId)->with('user')->get(),
             'sources' => LeadSource::where('is_active', true)->orderBy('sort_order')->orderBy('name')->get(),
-            'classes' => SchoolClass::orderBy('name')->get(),
+            'classes' => SchoolClass::orderedByLevel()->get(),
         ];
     }
 

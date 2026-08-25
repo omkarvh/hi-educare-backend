@@ -52,12 +52,21 @@ class CustomFieldController extends Controller {
         ]);
 
         $validated['is_required'] = $request->has('is_required');
-        
+
         if ($validated['type'] === 'dropdown' && !empty($validated['options'])) {
             $optionsArray = array_map('trim', explode(',', $validated['options']));
             $validated['options'] = array_values(array_filter($optionsArray));
         } else {
             $validated['options'] = null;
+        }
+
+        // Saved answers are stored against the owner this field had when they were
+        // written, so re-pointing it at the other form (or changing how its value is
+        // stored) would strand every one of them. Rename freely, re-home only while empty.
+        $hasValues = \App\Models\CustomFieldValue::where('custom_field_id', $customField->id)->exists();
+        if ($hasValues && ($validated['belongs_to'] !== $customField->belongs_to || $validated['type'] !== $customField->type)) {
+            return redirect()->route('school.custom-fields.index')
+                ->with('error', 'This field already has saved answers, so its form and type can no longer be changed. Create a new field instead.');
         }
 
         $customField->update($validated);
@@ -67,8 +76,9 @@ class CustomFieldController extends Controller {
     public function destroy(CustomField $customField) {
         // S5 FIX: Safe-delete — block if field has saved values
         if (\App\Models\CustomFieldValue::where('custom_field_id', $customField->id)->exists()) {
+            $owner = $customField->belongs_to === 'staff' ? 'staff' : 'student';
             return redirect()->route('school.custom-fields.index')
-                ->with('error', 'Cannot delete this field because it has saved values on student records. Remove those values first.');
+                ->with('error', "Cannot delete this field because it has saved values on {$owner} records. Remove those values first.");
         }
 
         $customField->delete();

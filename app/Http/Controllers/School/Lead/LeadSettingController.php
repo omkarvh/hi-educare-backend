@@ -28,9 +28,59 @@ class LeadSettingController extends Controller
         $sources = LeadSource::orderBy('sort_order')->orderBy('name')->get();
         $stages = LeadPipelineStage::orderBy('sort_order')->get();
         $requirements = LeadDocumentRequirement::with('schoolClass')->orderBy('sort_order')->get();
-        $classes = SchoolClass::orderBy('name')->get();
+        $classes = SchoolClass::orderedByLevel()->get();
 
-        return view('school.lead.settings', compact('sources', 'stages', 'requirements', 'classes'));
+        // The application form as parents will see it (catalogue + this school's
+        // overrides). Absence of an override row means "catalogue default".
+        $appSections = \App\Support\Lead\ApplicationSchema::sections();
+        $appOverrides = \App\Models\Lead\LeadApplicationField::where('school_id', $schoolId)->get()->keyBy('field_key');
+
+        return view('school.lead.settings', compact(
+            'sources', 'stages', 'requirements', 'classes', 'appSections', 'appOverrides'
+        ));
+    }
+
+    /**
+     * Whether a paid admission fee is carried into the student's fee ledger on
+     * conversion. Off by default — see the migration for why.
+     */
+    public function saveConversionSettings(Request $request): RedirectResponse
+    {
+        $school = auth()->user()->school;
+        $school->lead_post_admission_fee = $request->boolean('lead_post_admission_fee');
+        $school->save();
+
+        return back()->with('success', 'Conversion settings updated.');
+    }
+
+    /**
+     * Save which application fields parents see, and which they must answer.
+     *
+     * Writes one override row per field. A field the catalogue gains later has
+     * no row and simply falls back to its default, which is why this must never
+     * become the source of truth for the field list itself.
+     */
+    public function saveApplicationFields(Request $request): RedirectResponse
+    {
+        $schoolId = (int) auth()->user()->school_id;
+
+        $shown = (array) $request->input('show', []);
+        $required = (array) $request->input('required', []);
+
+        foreach (\App\Support\Lead\ApplicationSchema::fields() as $key => $definition) {
+            $isShown = array_key_exists($key, $shown);
+
+            \App\Models\Lead\LeadApplicationField::updateOrCreate(
+                ['school_id' => $schoolId, 'field_key' => $key],
+                [
+                    'show_on_public' => $isShown,
+                    // "Required" only means anything on a field parents can see.
+                    'is_required' => $isShown && array_key_exists($key, $required),
+                ]
+            );
+        }
+
+        return back()->with('success', 'Application form updated.');
     }
 
     // ---- Document requirements -------------------------------------------

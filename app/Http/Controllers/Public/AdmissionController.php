@@ -54,9 +54,11 @@ class AdmissionController extends Controller
             ->get();
 
         // Fetch classes belonging to this school
+        // orderedByLevel() is a LOCAL scope, so withoutGlobalScopes() (used here to
+        // escape SchoolScope on a public page) does not disable it.
         $classes = SchoolClass::withoutGlobalScopes()
             ->where('school_id', $school->id)
-            ->orderBy('name', 'asc')
+            ->orderedByLevel()
             ->get();
 
         return view('public.admission_form', compact('school', 'customFields', 'classes'));

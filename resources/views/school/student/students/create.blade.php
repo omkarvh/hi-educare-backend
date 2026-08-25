@@ -30,14 +30,17 @@
 @if(session('error'))
 <x-adminlte-alert theme="danger" title="Error" dismissable>{{ session('error') }}</x-adminlte-alert>
 @endif
-@if ($errors->any())
-<div class="alert alert-danger">
-    <p><strong><i class="fas fa-exclamation-triangle"></i> Oops! Please fix the errors below.</strong></p>
-    <ul>
-        @foreach ($errors->all() as $error)
-        <li>{{ $error }}</li>
-        @endforeach
-    </ul>
+@include('school.student.students._error-summary')
+
+{{-- Plan limit is enforced inside the admission transaction, so surface it BEFORE
+     the admin fills five steps only to be turned away at the final click. --}}
+@if(!empty($limitReached))
+<div class="alert alert-warning border shadow-sm">
+    <h5 class="mb-1"><i class="fas fa-exclamation-triangle mr-2"></i>Student limit reached — this admission cannot be saved</h5>
+    <p class="mb-0">
+        Your <strong>{{ $plan->name }}</strong> plan allows <strong>{{ $plan->max_students }}</strong> active students,
+        and that limit is already in use. Upgrade the plan, or disable students who have left, then admit again.
+    </p>
 </div>
 @endif
 
@@ -70,6 +73,16 @@
                         <i class="fas fa-user-graduate text-primary fa-fw mr-2"></i>
                         <strong>Student Details:</strong>
                         <p class="text-muted small pl-4">Fill in the student's personal and academic information in the first tab.</p>
+                    </li>
+                    <li class="mb-3">
+                        <i class="fas fa-hashtag text-primary fa-fw mr-2"></i>
+                        <strong>Admission Number:</strong>
+                        <p class="text-muted small pl-4">
+                            Click <strong>Auto</strong> to take the next number in your sequence, or type your own —
+                            either way it is checked for you as you type. The admission number also generates the
+                            student's login, so it must be unique. You can set your school's format and prefix under
+                            <a href="{{ route('school.settings.index') }}" target="_blank">Settings → System &amp; Formats</a>.
+                        </p>
                     </li>
                     <li class="mb-3">
                         <i class="fas fa-chalkboard-teacher text-info fa-fw mr-2"></i>
@@ -147,6 +160,15 @@
             } else {
                 sectionSelect.empty().append('<option value="">-- Select @term('class') First --</option>');
             }
+        }
+
+        // On page load, restore the section list for a class that came back from
+        // old() after a failed submit. Without this the class is reselected but
+        // the section dropdown stays empty, so the admin silently loses their
+        // section and gets a second "section is required" error.
+        var initialClassId = $('#school_class_id').val();
+        if (initialClassId) {
+            fetchSections(initialClassId, '{{ old('section_id') }}');
         }
 
         // Trigger the fetchSections function when the class dropdown changes

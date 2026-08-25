@@ -27,7 +27,7 @@ class HomeworkController extends Controller
 
     public function index(Request $request): View
     {
-        $classes = SchoolClass::all(); // Auto-scoped via BelongsToSchool trait
+        $classes = SchoolClass::orderedByLevel()->get(); // Auto-scoped via BelongsToSchool trait
         $showAll = $request->query('session') === 'all';
         return view('school.study-center.homework.index', compact('classes', 'showAll'));
     }
@@ -58,7 +58,7 @@ class HomeworkController extends Controller
             ->addColumn('status', function ($homework) {
                 $dueDate = $homework->due_date;
                 $currentSessionId = app(\App\Services\Academic\AcademicYearService::class)->currentId();
-                $studentsCount = \App\Models\Student::whereHas('sessions', function ($q) use ($homework, $currentSessionId) {
+                $studentsCount = \App\Models\Student::whereOnRoster($currentSessionId)->whereHas('sessions', function ($q) use ($homework, $currentSessionId) {
                     $q->where('school_class_id', $homework->school_class_id)
                       ->where('section_id', $homework->section_id);
                     if ($currentSessionId) {
@@ -77,7 +77,7 @@ class HomeworkController extends Controller
             })
             ->addColumn('submissions_stats', function ($homework) {
                 $currentSessionId = app(\App\Services\Academic\AcademicYearService::class)->currentId();
-                $studentsCount = \App\Models\Student::whereHas('sessions', function ($q) use ($homework, $currentSessionId) {
+                $studentsCount = \App\Models\Student::whereOnRoster($currentSessionId)->whereHas('sessions', function ($q) use ($homework, $currentSessionId) {
                     $q->where('school_class_id', $homework->school_class_id)
                       ->where('section_id', $homework->section_id);
                     if ($currentSessionId) {
@@ -125,7 +125,7 @@ class HomeworkController extends Controller
 
     public function create(): View
     {
-        $classes = SchoolClass::all(); // Auto-scoped via BelongsToSchool trait
+        $classes = SchoolClass::orderedByLevel()->get(); // Auto-scoped via BelongsToSchool trait
         $teachers = Staff::with('user')->get(); // Auto-scoped via BelongsToSchool trait
         return view('school.study-center.homework.create', compact('classes', 'teachers'));
     }
@@ -161,7 +161,7 @@ class HomeworkController extends Controller
 
     public function edit(Homework $homework): View
     {
-        $classes = SchoolClass::all(); // Auto-scoped via BelongsToSchool trait
+        $classes = SchoolClass::orderedByLevel()->get(); // Auto-scoped via BelongsToSchool trait
         $teachers = Staff::with('user')->get(); // Auto-scoped via BelongsToSchool trait
         return view('school.study-center.homework.edit', compact('homework', 'classes', 'teachers'));
     }
@@ -213,7 +213,7 @@ class HomeworkController extends Controller
         $submissions = $homework->submissions()->with('student.user')->get();
         
         $currentSessionId = app(\App\Services\Academic\AcademicYearService::class)->currentId();
-        $totalStudents = \App\Models\Student::whereHas('sessions', function ($q) use ($homework, $currentSessionId) {
+        $totalStudents = \App\Models\Student::whereOnRoster($currentSessionId)->whereHas('sessions', function ($q) use ($homework, $currentSessionId) {
             $q->where('school_class_id', $homework->school_class_id)
               ->where('section_id', $homework->section_id);
             if ($currentSessionId) {
@@ -314,7 +314,7 @@ class HomeworkController extends Controller
             $isOverdue = $hw->due_date && $hw->due_date->isPast();
             
             $currentSessionId = app(\App\Services\Academic\AcademicYearService::class)->currentId();
-            $studentsCount = \App\Models\Student::whereHas('sessions', function ($q) use ($hw, $currentSessionId) {
+            $studentsCount = \App\Models\Student::whereOnRoster($currentSessionId)->whereHas('sessions', function ($q) use ($hw, $currentSessionId) {
                 $q->where('school_class_id', $hw->school_class_id)
                   ->where('section_id', $hw->section_id);
                 if ($currentSessionId) {
@@ -336,7 +336,7 @@ class HomeworkController extends Controller
         }
 
         // Additional Analytics for AJAX / Chart.js
-        $classes = SchoolClass::where('school_id', $schoolId)->get();
+        $classes = SchoolClass::where('school_id', $schoolId)->orderedByLevel()->get();
         $classSubmissionRates = [];
         
         foreach ($classes as $class) {
@@ -350,7 +350,7 @@ class HomeworkController extends Controller
             
             foreach ($homeworks as $hw) {
                 $currentSessionId = app(\App\Services\Academic\AcademicYearService::class)->currentId();
-                $studentsCount = \App\Models\Student::whereHas('sessions', function ($q) use ($hw, $currentSessionId) {
+                $studentsCount = \App\Models\Student::whereOnRoster($currentSessionId)->whereHas('sessions', function ($q) use ($hw, $currentSessionId) {
                     $q->where('school_class_id', $hw->school_class_id)
                       ->where('section_id', $hw->section_id);
                     if ($currentSessionId) {

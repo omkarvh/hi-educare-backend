@@ -56,6 +56,7 @@
             <tr>
                 <th>Exam Name</th>
                 <th>Session</th>
+                <th>Applies To</th>
                 <th>Start Date</th>
                 <th>End Date</th>
                 <th>Actions</th>
@@ -66,9 +67,23 @@
             <tr>
                 <td>{{ $exam->name }}</td>
                 <td>{{ $exam->academicSession->name }}</td>
+                {{-- No scope rows = every class. Spell that out rather than showing
+                     "0 classes", which would read as "nobody sits this exam". --}}
+                <td>
+                    @if($exam->appliesToAllClasses())
+                        <span class="badge badge-secondary">All @terms('class', lower: true)</span>
+                    @else
+                        <span class="badge badge-info" title="{{ $exam->classes->pluck('name')->implode(', ') }}">
+                            {{ $exam->classes->count() }} {{ $exam->classes->count() === 1 ? term('class', lower: true) : terms('class', lower: true) }}
+                        </span>
+                    @endif
+                </td>
                 <td>{{ \Carbon\Carbon::parse($exam->start_date)->format('d M, Y') }}</td>
                 <td>{{ \Carbon\Carbon::parse($exam->end_date)->format('d M, Y') }}</td>
                 <td class="text-nowrap">
+                    @can('exam.datesheet.manage')
+                    <a href="{{ route('school.datesheets.show', $exam->id) }}" class="btn btn-xs btn-primary" title="Build & publish the datesheet"><i class="fas fa-calendar-alt"></i> Datesheet</a>
+                    @endcan
                     <a href="{{ route('school.admit-cards.index', ['exam_id' => $exam->id]) }}" class="btn btn-xs btn-warning" title="Print Admit Cards"><i class="fas fa-id-card"></i> Admit Cards</a>
                     @can('exam.admit_card.manage')
                     <a href="{{ route('school.exams.admit-card-settings.edit', $exam->id) }}" class="btn btn-xs btn-secondary" title="Admit Card Release & Lock Settings"><i class="fas fa-cog"></i> Card Settings</a>

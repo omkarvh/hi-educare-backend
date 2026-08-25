@@ -9,18 +9,17 @@ use App\Models\Staff;
 use App\Models\StaffAttendance;
 use App\Models\Student;
 use App\Models\StudentAttendance;
-use App\Services\Attendance\AttendancePunchService;
+use App\Services\Attendance\QrPunchCoordinator;
 use App\Services\Attendance\QrTokenService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Cache;
 
 class QrAttendanceController extends Controller
 {
     public function __construct(
         private QrTokenService $tokens,
-        private AttendancePunchService $punch,
+        private QrPunchCoordinator $coordinator,
     ) {}
 
     /** Render the scan station UI (camera, gun, or both per settings). */
@@ -50,7 +49,7 @@ class QrAttendanceController extends Controller
         } catch (QrResolveException $e) {
             return response()->json([
                 'status' => 0,
-                'msg'    => $this->reasonMessage($e->reason),
+                'msg'    => $this->coordinator->reasonMessage($e->reason),
             ]);
         }
 
@@ -65,14 +64,29 @@ class QrAttendanceController extends Controller
             'setting' => $setting,
         ])->render();
 
-        return response()->json([
+        $payload = [
             'status'           => 1,
             'type'             => $resolved['type'],
             'id'               => $resolved['id'],
             'already_complete' => $today['complete'],
             'auto'             => (bool) $setting->auto_attendance,
             'profile_html'     => $html,
-        ]);
+        ];
+
+        // Auto mode: mark in the same round-trip. Splitting resolve and punch into
+        // two requests left a window where a second scan could interleave between
+        // them, and doubled the request rate of a gate scanner.
+        //
+        // The punch route is gated on `qr_attendance.mark` while resolve also accepts
+        // `qr_attendance.view`, so a view-only operator must not be able to write here.
+        if ($setting->auto_attendance
+            && !$today['complete']
+            && Auth::user()->can('qr_attendance.mark')
+        ) {
+            $payload['punched'] = $this->applyPunch($setting, $resolved['type'], $resolved['id'], null, $request->ip());
+        }
+
+        return response()->json($payload);
     }
 
     /**
@@ -87,40 +101,42 @@ class QrAttendanceController extends Controller
             'status' => 'nullable|in:Present,Late,Half Day,Absent',
         ]);
 
-        $setting  = $this->settingOrDefault();
-        $schoolId = (int) Auth::user()->school_id;
-        $id       = (int) $validated['id'];
+        $setting = $this->settingOrDefault();
 
-        // Cooldown guard — ignore a repeat scan of the same person within the window
-        // (prevents an accidental double-scan from instantly marking IN then OUT).
-        $cooldown = (int) $setting->scan_cooldown_seconds;
-        $cacheKey = "qr_punch_cd:{$schoolId}:{$validated['type']}:{$id}";
-        if ($cooldown > 0 && Cache::has($cacheKey)) {
-            return response()->json(['status' => 2, 'msg' => __('Please wait a moment before scanning again.')]);
-        }
-
-        if ($validated['type'] === 'student') {
-            $student = Student::where('school_id', $schoolId)->where('status', 'active')->find($id);
-            if (!$student) {
-                return response()->json(['status' => 0, 'msg' => $this->reasonMessage(QrResolveException::NOT_FOUND)]);
-            }
-            $result = $this->punch->punchStudent($student, Carbon::now(), 'qr', $validated['status'] ?? null);
-        } else {
-            $staff = Staff::where('school_id', $schoolId)->find($id);
-            if (!$staff) {
-                return response()->json(['status' => 0, 'msg' => $this->reasonMessage(QrResolveException::NOT_FOUND)]);
-            }
-            $result = $this->punch->punchStaff($staff, Carbon::now(), 'qr', $validated['status'] ?? null);
-        }
-
-        if ($cooldown > 0) {
-            Cache::put($cacheKey, true, $cooldown);
-        }
-
-        return response()->json($this->punchResponse($result['result']));
+        return response()->json($this->applyPunch(
+            $setting,
+            $validated['type'],
+            (int) $validated['id'],
+            $validated['status'] ?? null,
+            $request->ip()
+        ));
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────
+
+    /**
+     * Shared write path for both the two-step (manual) and single-step (auto) flows.
+     * Delegated to QrPunchCoordinator so the cooldown / timezone / punch mechanics
+     * cannot drift between the web kiosk and the staff-app scanner.
+     *
+     * @return array{status:int,action?:string,msg:string}
+     */
+    private function applyPunch(QrAttendanceSetting $setting, string $type, int $id, ?string $status, ?string $ip = null): array
+    {
+        $result = $this->coordinator->applyPunch($setting, (int) Auth::user()->school_id, $type, $id, $status);
+        // Record the kiosk decision in the same evidence trail as the app scanner.
+        $this->coordinator->auditWebPunch(Auth::user(), $type, $id, $result, $ip);
+        return $result;
+    }
+
+    /**
+     * "Now" in the school's own timezone, so a punch lands on the school's calendar
+     * date rather than the server's. Matches SelfAttendanceController.
+     */
+    private function schoolNow(): Carbon
+    {
+        return $this->coordinator->schoolNow((int) Auth::user()->school_id);
+    }
 
     private function settingOrDefault(): QrAttendanceSetting
     {
@@ -138,7 +154,8 @@ class QrAttendanceController extends Controller
     /** @return array{exists:bool,complete:bool,in:?string,out:?string,status:?string} */
     private function todayState(string $type, Student|Staff $model): array
     {
-        $date = Carbon::today()->format('Y-m-d');
+        // School-local "today" — must agree with the date applyPunch() writes.
+        $date = $this->schoolNow()->format('Y-m-d');
 
         $row = $type === 'student'
             ? StudentAttendance::where('student_id', $model->id)->where('attendance_date', $date)->first()
@@ -181,27 +198,4 @@ class QrAttendanceController extends Controller
         ];
     }
 
-    private function punchResponse(string $result): array
-    {
-        return match ($result) {
-            AttendancePunchService::MARKED_IN       => ['status' => 1, 'action' => 'in',  'msg' => __('Attendance marked: IN.')],
-            AttendancePunchService::MARKED_OUT      => ['status' => 1, 'action' => 'out', 'msg' => __('Attendance marked: OUT.')],
-            AttendancePunchService::ALREADY_COMPLETE => ['status' => 2, 'action' => 'complete', 'msg' => __('Attendance already complete for today.')],
-            AttendancePunchService::NO_SESSION      => ['status' => 0, 'msg' => __('Student has no active session — cannot mark attendance.')],
-            default                                 => ['status' => 0, 'msg' => __('Something went wrong.')],
-        };
-    }
-
-    private function reasonMessage(string $reason): string
-    {
-        return match ($reason) {
-            QrResolveException::INVALID         => __('Invalid QR/barcode. Please try again or contact admin.'),
-            QrResolveException::WRONG_SCHOOL    => __('This card belongs to a different school.'),
-            QrResolveException::AMBIGUOUS       => __('This code matches more than one record. Please use the secure ID card.'),
-            QrResolveException::NOT_FOUND       => __('No matching active record found for this code.'),
-            QrResolveException::SIGNED_REQUIRED => __('Only secure ID cards are accepted at this school.'),
-            QrResolveException::INACTIVE        => __('This record is not active.'),
-            default                            => __('Invalid QR/barcode.'),
-        };
-    }
 }

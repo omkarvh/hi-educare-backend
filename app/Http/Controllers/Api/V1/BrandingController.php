@@ -20,6 +20,14 @@ use Illuminate\Http\Response;
  * NOT an error — it simply falls back to the platform brand (branding is
  * presentation-only, see plan §0 N4). This endpoint always returns 200 with a
  * complete payload, or 304 when the client's ETag still matches.
+ *
+ * `?app=parent|staff|driver` selects the per-app brand (see
+ * docs/per-app-branding-plan.md). It is OPTIONAL and unvalidated by design:
+ * app builds already in the field predate it and send nothing, and an unknown
+ * value must degrade to the shared base brand rather than 4xx — same rule as a
+ * bad school_id. The ETag is derived from the payload, so it varies per app for
+ * free; the resolver's cache key carries the app so one app cannot serve
+ * another's brand.
  */
 class BrandingController extends Controller
 {
@@ -32,7 +40,9 @@ class BrandingController extends Controller
             $school = School::find($schoolId);
         }
 
-        $payload = $branding->resolveCached($school);
+        $app = $request->query('app');
+
+        $payload = $branding->resolveCached($school, is_string($app) ? $app : null);
 
         $etag = '"' . md5((string) json_encode($payload)) . '"';
         if (trim($request->headers->get('If-None-Match', '')) === $etag) {

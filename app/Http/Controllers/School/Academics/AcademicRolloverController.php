@@ -153,6 +153,9 @@ class AcademicRolloverController extends Controller
             ->where('ss.academic_session_id', $sourceId)
             ->where('ss.status', 'active')
             ->groupBy('ss.school_class_id', 'ss.section_id', 'c.name', 's.name')
+            // Aliased join, so levelOrderSql() is given the alias. MIN() because
+            // this is grouped — see docs/class-ordering-consistency-plan.md §4.1.
+            ->orderByRaw('MIN(' . SchoolClass::levelOrderSql('c') . ')')
             ->orderBy('c.name')->orderBy('s.name')
             ->select(
                 'ss.school_class_id', 'ss.section_id',
@@ -165,12 +168,19 @@ class AcademicRolloverController extends Controller
     /** All sections (with class label) for the "promote to" dropdown. */
     private function targetSections(): \Illuminate\Support\Collection
     {
+        // Sorting by the "Class — Section" label is a plain string sort, so it
+        // inherits every class-ordering defect: Class IX before Class V, and
+        // Nursery/KG below Class XII. Rank by the school's own class order
+        // instead. See docs/class-ordering-consistency-plan.md.
+        $classRank = SchoolClass::orderedByLevel()->pluck('id')->flip();
+
         return Section::with('schoolClass')->get()
+            ->sortBy(fn ($s) => [$classRank[$s->school_class_id] ?? PHP_INT_MAX, $s->name])
             ->map(fn ($s) => [
                 'id'    => $s->id,
                 'label' => ($s->schoolClass->name ?? '?') . ' — ' . $s->name,
             ])
-            ->sortBy('label')->values();
+            ->values();
     }
 
     /** Enrich preview lines with human-readable class/section labels. */

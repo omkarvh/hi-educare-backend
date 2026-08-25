@@ -50,15 +50,27 @@
 
 </nav>
 
-{{-- Mobile decluttering: on phones the topbar keeps only the essentials
-     (hamburger, bell, apps grid, avatar). Search, quick-add, theme/session/
-     language switchers and the settings gear are desktop-only — everything
-     they offer is still reachable from the sidebar. --}}
+{{-- Responsive topbar declutter ─────────────────────────────────────────
+     The header carries a lot: brand, theme/"Command Center" pill, session +
+     language switchers, search, quick-add, notifications, settings gear, apps
+     grid and the user menu. On 13–14" laptops — or ANY screen at high browser
+     zoom (e.g. 150–170%, which shrinks the effective CSS width well below the
+     physical resolution) — that overflows and wraps, which looks broken.
+
+     So we progressively drop the OPTIONAL controls as the viewport shrinks.
+     Every item hidden here is still reachable from the sidebar or user menu.
+     Essentials always stay: hamburger, brand, notifications, apps grid, avatar.
+
+     Tier 1 (< 1367px)  — compact laptops & zoomed screens: drop the chrome.
+     Tier 2 (< 768px)   — phones: also drop the search box. --}}
 <style>
-    @media (max-width: 767.98px) {
-        /* Topnav search form (Search Students...) */
-        .main-header .navbar-nav form.form-inline { display: none !important; }
-        .main-header li.nav-item:has(> form.form-inline) { display: none !important; }
+    /* ── Tier 1: compact laptops / zoomed screens ── */
+    @media (max-width: 1366.98px) {
+        /* Dashboard theme / "Command Center" pill */
+        .main-header .pw-ts-nav { display: none !important; }
+
+        /* Language switcher (globe + English) */
+        .main-header li.nav-item:has(#current-lang) { display: none !important; }
 
         /* Quick Add (+) dropdown */
         .main-header a.nav-link[title="Quick Add Shortcuts"] { display: none !important; }
@@ -72,12 +84,16 @@
         .main-header a.nav-link[title="Contact platform support"] { display: none !important; }
         .main-header li:has(> a.nav-link[title="Contact platform support"]) { display: none !important; }
 
-        /* Dashboard theme switcher pill */
-        .main-header .pw-ts-nav { display: none !important; }
-
         /* Academic session switcher — hidden unless a non-current session is
            pinned, in which case the amber "viewing" warning must stay visible. */
         #ac-session-switcher { display: none !important; }
         #ac-session-switcher:has(.ac-pinned-link) { display: list-item !important; }
+    }
+
+    /* ── Tier 2: phones (also hide the search box) ── */
+    @media (max-width: 767.98px) {
+        /* Topnav search form (Search Students...) */
+        .main-header .navbar-nav form.form-inline { display: none !important; }
+        .main-header li.nav-item:has(> form.form-inline) { display: none !important; }
     }
 </style>

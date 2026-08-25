@@ -26,7 +26,7 @@ class ReportController extends Controller
      */
     public function studentAttendance(Request $request)
     {
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         $reportData = null;
         $reportType = $request->input('report_type', 'register'); // Default to register view
 
@@ -69,6 +69,7 @@ class ReportController extends Controller
         $enr = Student::ENROLLMENT_ALIAS;
 
         $students = Student::onRegister()
+            ->withoutExited()
             ->where("{$enr}.school_class_id", $classId)
             ->where("{$enr}.section_id", $sectionId)
             ->orderByRaw('CAST(students.roll_no AS UNSIGNED), students.roll_no')

@@ -109,10 +109,18 @@
         <h3>Academic Management</h3>
         <p>Configure and manage sessions, {{ terms('class', lower: true) }}, {{ terms('section', lower: true) }}, {{ terms('subject', lower: true) }}, and timetables.</p>
     </div>
-    @if(in_array(($activeTab ?? ''), ['dashboard', 'classes']))
+    @php
+        $acadAdd = match(($activeTab ?? '')) {
+            'dashboard', 'classes' => ['route' => 'school.classes.create',  'label' => terms('class')],
+            'sections'             => ['route' => 'school.sections.create',  'label' => terms('section')],
+            'subjects'             => ['route' => 'school.subjects.create',  'label' => terms('subject')],
+            default                => null,
+        };
+    @endphp
+    @if($acadAdd)
     <div>
-        <a href="{{ route('school.classes.create') }}" class="btn btn-acad-primary btn-sm d-md-none"><i class="fas fa-plus"></i></a>
-        <a href="{{ route('school.classes.create') }}" class="btn btn-acad-primary d-none d-md-inline-block"><i class="fas fa-plus mr-2"></i> Add New @term('class')</a>
+        <a href="{{ route($acadAdd['route']) }}" class="btn btn-acad-primary btn-sm d-md-none"><i class="fas fa-plus"></i></a>
+        <a href="{{ route($acadAdd['route']) }}" class="btn btn-acad-primary d-none d-md-inline-block"><i class="fas fa-plus mr-2"></i> Add New {{ $acadAdd['label'] }}</a>
     </div>
     @endif
 </div>
@@ -159,16 +167,22 @@
         <i class="fas fa-chalkboard-teacher mr-1"></i> Assign Teacher
     </a>
     @endcan
-    @can('academics.timetable.manage')
-    <a href="{{ route('school.time-slots.index') }}" class="acad-tab {{ ($activeTab ?? '') == 'time-slots' ? 'active' : '' }}">
+    @can('academics.timetable.setup')
+    <a href="{{ route('school.period-sets.index') }}" class="acad-tab {{ ($activeTab ?? '') == 'time-slots' ? 'active' : '' }}">
         <i class="fas fa-clock mr-1"></i> Manage Periods
     </a>
+    @endcan
+    @can('academics.timetable.manage')
     <a href="{{ route('school.timetable.index') }}" class="acad-tab {{ ($activeTab ?? '') == 'timetable' ? 'active' : '' }}">
         <i class="fas fa-table mr-1"></i> Timetable
     </a>
+    @endcan
+    @can('academics.timetable.view')
     <a href="{{ route('school.timetable.teachers') }}" class="acad-tab {{ ($activeTab ?? '') == 'teacher-timetables' ? 'active' : '' }}">
         <i class="fas fa-user-clock mr-1"></i> Teacher View
     </a>
+    @endcan
+    @can('academics.timetable.setup')
     <a href="{{ route('school.substitutions.index') }}" class="acad-tab {{ ($activeTab ?? '') == 'substitutions' ? 'active' : '' }}">
         <i class="fas fa-people-arrows mr-1"></i> Substitutions
     </a>

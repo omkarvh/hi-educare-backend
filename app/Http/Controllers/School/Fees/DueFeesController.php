@@ -19,7 +19,7 @@ class DueFeesController extends Controller
 
     public function index(Request $request)
     {
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         $studentFees = collect(); // Initial empty load (table is AJAX-driven).
 
         return view('school.fees.due-fees.index', compact('classes', 'studentFees'));

@@ -5,6 +5,7 @@
 @stop
 @section('content')
 <a href="{{ route('school.apps.qpg.questions.index') }}" class="btn btn-outline-secondary btn-sm mb-3"><i class="fas fa-arrow-left mr-1"></i> Back</a>
+<a href="{{ route('school.apps.qpg.online-bank.form') }}" class="btn btn-outline-primary btn-sm mb-3 ml-1"><i class="fas fa-random mr-1"></i> Import from Online Exam bank</a>
 @if(session('error'))<div class="alert alert-danger alert-dismissible"><button type="button" class="close" data-dismiss="alert">×</button>{{ session('error') }}</div>@endif
 <div class="row">
 <div class="col-md-8">
@@ -13,8 +14,8 @@
 <form method="POST" action="{{ route('school.apps.qpg.import.store') }}" enctype="multipart/form-data">@csrf
 <div class="card-body">
 <div class="row">
-<div class="col-md-6"><div class="form-group"><label>Class *</label><select name="class_id" class="form-control" required><option value="">Select</option>@foreach($classes as $c)<option value="{{ $c->id }}">{{ $c->name }}</option>@endforeach</select></div></div>
-<div class="col-md-6"><div class="form-group"><label>Subject *</label><select name="subject_id" class="form-control" required><option value="">Select</option>@foreach($subjects as $s)<option value="{{ $s->id }}">{{ $s->name }}</option>@endforeach</select></div></div>
+<div class="col-md-6"><div class="form-group"><label>Class *</label><select name="class_id" id="qpg-class" class="form-control" required><option value="">Select</option>@foreach($classes as $c)<option value="{{ $c->id }}">{{ $c->name }}</option>@endforeach</select></div></div>
+<div class="col-md-6"><div class="form-group"><label>Subject *</label><select name="subject_id" id="qpg-subject" class="form-control" required data-subject-dep="qpg-class" data-selected="{{ old('subject_id') }}"><option value="">Select a class first</option></select></div></div>
 </div>
 <div class="form-group"><label>Excel File (.xlsx) *</label><input type="file" name="file" class="form-control-file" accept=".xlsx,.xls" required></div>
 </div>
@@ -33,4 +34,8 @@
 @foreach(session('import_errors') as $err)<tr><td>{{ $err['row'] }}</td><td>{{ $err['field'] }}</td><td>{{ $err['error'] }}</td></tr>@endforeach
 </tbody></table></div></div>
 @endif
+@stop
+
+@section('js')
+    @include('apps.tools.question-paper-generator.partials._class_subject_js')
 @stop

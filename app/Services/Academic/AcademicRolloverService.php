@@ -5,8 +5,10 @@ namespace App\Services\Academic;
 use App\Models\AcademicSession;
 use App\Models\SchoolClass;
 use App\Models\Section;
+use App\Models\Student;
 use App\Models\StudentSession;
 use App\Scopes\SchoolScope;
+use App\Services\Student\StudentLifecycleService;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -34,7 +36,14 @@ use Illuminate\Support\Facades\DB;
  */
 class AcademicRolloverService
 {
-    public function __construct(private AcademicYearService $years) {}
+    public function __construct(
+        private AcademicYearService $years,
+        private ?StudentLifecycleService $lifecycle = null,
+    ) {
+        // Optional so the existing `new AcademicRolloverService(new AcademicYearService())`
+        // call sites keep working; the container injects the real one in the app.
+        $this->lifecycle ??= new StudentLifecycleService($this->years);
+    }
 
     /** Compute what a rollover WOULD do, writing nothing. */
     public function preview(int $schoolId, int $sourceSessionId, int $targetSessionId, array $rules): array
@@ -86,10 +95,22 @@ class AcademicRolloverService
 
             // Eligible = active enrollments in the source class/section. The source
             // session is already validated as the school's, so these are its students.
+            //
+            // The person must ALSO be active. Transitions now keep both fields in
+            // sync, but rows written by the pre-service disable flow can still have
+            // a `left` person sitting on an `active` enrollment — promoting or
+            // graduating one of those would drag a departed student into the new
+            // year. The global scope is dropped because the rollover legitimately
+            // runs unauthenticated (console/queue), where it would filter nothing,
+            // and this filter must never depend on that.
             $eligible = StudentSession::where('academic_session_id', $sourceSessionId)
                 ->where('school_class_id', $fromClass)
                 ->where('section_id', $fromSection)
                 ->where('status', 'active')
+                ->whereHas('student', fn ($q) => $q
+                    ->withoutGlobalScope(SchoolScope::class)
+                    ->where('students.status', Student::STATUS_ACTIVE))
+                ->with(['student' => fn ($q) => $q->withoutGlobalScope(SchoolScope::class)])
                 ->get();
 
             $count = $eligible->count();
@@ -120,9 +141,13 @@ class AcademicRolloverService
             } else { // graduate
                 if ($commit) {
                     foreach ($eligible as $ss) {
-                        // Records the graduation EVENT on the enrollment (L10). Student-level
-                        // status / alumni record is handled by the Alumni module when built.
-                        $ss->update(['status' => 'graduated']);
+                        // Graduation is a LIFECYCLE transition, not an enrollment edit.
+                        // Updating the enrollment alone (as this did) left the person
+                        // `active`, so a passed-out batch kept counting toward the
+                        // plan's max_students and kept showing up as current students.
+                        // The service moves both fields and leaves the alumni hook
+                        // in one place. @see docs/student-exit-tc-plan.md §7
+                        $this->lifecycle->graduate($ss->student, $ss);
                     }
                 }
                 $totals['graduate'] += $count;

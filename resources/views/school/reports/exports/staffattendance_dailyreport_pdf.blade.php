@@ -12,10 +12,23 @@
 </div>
 @if($reportData['dailyData']->isNotEmpty())
 <table>
-    <thead><tr><th style="width:15%;">Staff ID</th><th style="width:45%;">Staff Name</th><th style="width:15%;">Status</th><th>Remarks</th></tr></thead>
+    <thead><tr>
+        <th>Staff ID</th><th>Staff Name</th><th>Dept</th><th>Status</th>
+        <th>In</th><th>Out</th><th>Worked</th><th>Source</th><th>Remarks</th>
+    </tr></thead>
     <tbody>
         @foreach($reportData['dailyData'] as $data)
-        <tr><td>{{$data->staff->staff_id_card}}</td><td>{{$data->staff->user->name}}</td><td>{{$data->status}}</td><td>{{$data->remarks}}</td></tr>
+        <tr>
+            <td>{{$data->staff->staff_id_card}}</td>
+            <td>{{$data->staff->user->name ?? '—'}}</td>
+            <td>{{$data->staff->department}}</td>
+            <td>{{$data->status}}{{ ($data->record && $data->record->is_overridden) ? ' (edited)' : '' }}</td>
+            <td>{{$data->in ?? '—'}}</td>
+            <td>{{$data->out ?? '—'}}</td>
+            <td>{{$data->worked ?? '—'}}</td>
+            <td>{{$data->source}}{{ $data->mocked ? ' [FAKE GPS]' : '' }}</td>
+            <td>{{$data->remarks}}</td>
+        </tr>
         @endforeach
     </tbody>
 </table>

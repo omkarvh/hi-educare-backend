@@ -79,7 +79,7 @@ class CollectFeeController extends Controller
         $dueStudents = collect();
 
         // Always fetch classes and sections for the filter dropdowns
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         $sections = Section::all();
 
         if ($request->filled('admission_no')) {
@@ -359,6 +359,12 @@ class CollectFeeController extends Controller
             'transaction_id' => 'nullable|string|max:255',
             'fees' => 'required|array|min:1',
             'fees.*.amount' => 'required|numeric|min:0',
+            // Both are operator-editable on the form. A negative value here would
+            // slip past the min()/max() guards in the loop below and inflate
+            // paid_amount past the item's own amount — the one way a fee group can
+            // still end up with a negative balance. Reject them at the door.
+            'fees.*.fine' => 'nullable|numeric|min:0',
+            'fees.*.discount' => 'nullable|numeric|min:0',
             // Added validation for the new bank account field
             'target_bank_account_id' => 'nullable|exists:school_bank_accounts,id',
             'school_receipt_no' => 'nullable|string|max:255',
@@ -460,6 +466,16 @@ class CollectFeeController extends Controller
                         $excessAmount = $paymentAmount - $netPayableNow;
                         $paymentAmount = $netPayableNow; // Cap the payment to the item
                     }
+
+                    // A part payment cannot settle more fine than the cash received.
+                    // Both `amount` and `fine` are operator-editable on the collect
+                    // form, so a ₹200 payment against an item carrying a ₹500 fine
+                    // would otherwise make $feePortion negative below and DRIVE DOWN
+                    // paid_amount — money in, yet the student's due goes up. Book the
+                    // fine only up to what was actually paid (fine settles first).
+                    // The DepositItem stores this same capped figure, which keeps
+                    // revert() — feePortion = amount - fine_amount — exactly symmetric.
+                    $fineAmount = min($fineAmount, $paymentAmount);
 
                     // ---------------------------------------------------------------------
                     // Update Database

@@ -46,7 +46,7 @@ class SectionController extends Controller
     public function create()
     {
         // Fetch all classes to populate the dropdown
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         $staffs = Staff::select('id', 'user_id', 'school_id', 'staff_id_card')->with('user:id,name')->get();
         return view('school.academics.sections.create', compact('classes', 'staffs'));
     }
@@ -64,7 +64,10 @@ class SectionController extends Controller
 
         foreach ($sectionNames as $name) {
             if (!empty($name)) {
-                Section::firstOrCreate(
+                // updateOrCreate, not firstOrCreate: with firstOrCreate the
+                // in-charge was silently discarded whenever the section already
+                // existed, while the page still reported success.
+                Section::updateOrCreate(
                     [
                         'name' => $name,
                         'school_class_id' => $request->school_class_id,
@@ -87,7 +90,7 @@ class SectionController extends Controller
     public function edit(Section $section)
     {
         // Fetch all classes for the dropdown
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         $staffs = Staff::select('id', 'user_id', 'school_id', 'staff_id_card')->with('user:id,name')->get();
         return view('school.academics.sections.edit', compact('section', 'classes', 'staffs'));
     }

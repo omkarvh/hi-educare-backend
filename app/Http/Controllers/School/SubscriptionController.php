@@ -176,28 +176,30 @@ class SubscriptionController extends Controller
             ]);
         }
 
-        // Handle Redirect-based Gateways (e.g. Stripe Checkout)
-        if (isset($gatewayOrder['checkout_url'])) {
+        // Redirect-based gateways (Stripe Checkout, Flutterwave, ...). Note the
+        // !empty rather than isset: Cashfree returns checkout_url => null, and
+        // isset(null) is false, so it used to slip past here into the Razorpay
+        // block below and render a Razorpay modal keyed with Cashfree credentials.
+        if (!empty($gatewayOrder['checkout_url'])) {
             return redirect()->away($gatewayOrder['checkout_url']);
         }
 
-        // Handle Standard Checkout (razorpay.js etc)
-        // We need 'key_id'. We can fetch it again from GatewayManager or store it in payload?
-        // Storing key_id in payload is safe enough (it's public key). 
-        // But better to fetch active key.
+        // Everything else needs a gateway-specific script partial — same
+        // convention as the Communication Wallet, so a gateway wired for one is
+        // wired for both.
+        $scriptPartial = self::checkoutPartialFor($gatewayName);
 
-        // Fetch Key ID
+        if (!$scriptPartial) {
+            Log::warning("Subscription checkout: no checkout partial for gateway {$gatewayName} (order {$order->id}).");
+
+            return redirect()->route('school.subscription.index')->with(
+                'error',
+                "{$gatewayName} can't be used to pay for a plan yet. Please choose another payment method."
+            );
+        }
+
         $keyId = null;
         try {
-            // We don't know the mode stored in DB directly, but we can try to inspect payload or just use current active mode?
-            // Issue: IF mode changed since order creation? 
-            // Better to store 'key_id' in payload for the checkout view to use.
-            // Let's rely on payload if available, else fetch.
-            // For now, let's assume we can re-instantiate or just pass null if not needed?
-            // Razorpay needs key_id.
-
-            $mode = $platformSettings->get('platform_payment_mode', 'sandbox');
-            // We can try to get instance.
             $gatewayData = $this->gatewayManager->getInstanceByName($gatewayName);
             $keyId = $gatewayData['credentials']['key_id'] ?? null;
         } catch (\Exception $e) {
@@ -213,7 +215,42 @@ class SubscriptionController extends Controller
             'keyId' => $keyId,
             'currencyCode' => $order->currency,
             'currencySymbol' => $platformCurrencySymbol,
+            'gatewayName' => $gatewayName,
+            'scriptPartial' => $scriptPartial,
+            // Raw createOrder() response so each partial reads its own extras
+            // (Cashfree's payment_session_id, PayU's params, ...).
+            'gatewayOrder' => $gatewayOrder,
         ]);
+    }
+
+    /**
+     * The Blade partial driving this gateway's client-side checkout, or null when
+     * we have none. Dropping a partial into school/subscription/checkout-scripts/
+     * is all it takes to enable a gateway here — no branch per provider.
+     */
+    private static function checkoutPartialFor(string $gatewayName): ?string
+    {
+        $partial = 'school.subscription.checkout-scripts.' . strtolower($gatewayName);
+
+        return view()->exists($partial) ? $partial : null;
+    }
+
+    /**
+     * Can a plan actually be paid for with this gateway? Redirect gateways hand
+     * off to a hosted page, UPI QR has the proof-upload flow, and anything else
+     * needs a checkout partial.
+     */
+    private static function supportsSubscriptionCheckout(string $gatewayName): bool
+    {
+        $className = "App\\Services\\Gateways\\{$gatewayName}Gateway";
+
+        if (!class_exists($className)) {
+            return false;
+        }
+
+        return $className::flow() === 'redirect'
+            || $gatewayName === 'UpiQr' // rendered by checkout_upi + uploadProof
+            || self::checkoutPartialFor($gatewayName) !== null;
     }
 
     /**
@@ -239,6 +276,19 @@ class SubscriptionController extends Controller
             }
 
             $gateway = $gatewayData['gateway'];
+
+            // A browser-supplied proof may only activate a plan when the gateway
+            // can actually prove it: a signature over our own order, or a
+            // server-to-server lookup. Manual/QR gateways are approved by a human
+            // through uploadProof() instead.
+            if (!$gateway::supportsInstantVerify()) {
+                Log::warning("Subscription: instant verify refused for gateway {$gatewayData['name']} (not signature-backed).");
+                return response()->json([
+                    'success' => false,
+                    'message' => 'This payment method is confirmed manually. Your subscription activates once the payment is checked.',
+                ], 422);
+            }
+
             if (!$gateway->verifyPayment($request->payment_data)) {
                 return response()->json(['success' => false, 'message' => 'Verification failed'], 400);
             }
@@ -247,27 +297,24 @@ class SubscriptionController extends Controller
             // Note: The migration renamed razorpay_order_id to provider_order_id, checking usage below.
             $order = SubscriptionOrder::where('provider_order_id', $request->order_id)->firstOrFail();
 
-            // SECURITY FIX: Ensure the payment amount matches the order amount if possible.
-            // Note: Currently GatewayInterface::verifyPayment returns bool. 
-            // In a more advanced implementation, it should return the verified amount/currency.
-            // For now, we trust the gateway's internal verification of the session data we created.
-
-            // SECURITY FIX: Ensure the payment data actually belongs to THIS order.
-            // Prevent "Order Swap" attacks where valid proof for a cheap order is used to activate an expensive one.
-            if ($request->provider === 'razorpay') {
-                $paymentOrderId = $request->payment_data['razorpay_order_id'] ?? null;
-                if ($paymentOrderId !== $order->provider_order_id) {
-                    Log::critical("Security Alert: Payment verification attempt with mismatched order ID. School: " . ($order->school_id ?? 'N/A') . " Expected: {$order->provider_order_id}, Got: {$paymentOrderId}");
-                    return response()->json(['success' => false, 'message' => 'Invalid Payment Data: Order ID Mismatch'], 400);
-                }
+            // Ensure the payment data actually belongs to THIS order. Prevents
+            // "order swap" — valid proof for a cheap order activating an expensive
+            // one. Asked of the gateway now, so new gateways are covered too.
+            $proofOrderId = $gateway->paymentOrderId($request->payment_data);
+            if ($proofOrderId === null || $proofOrderId !== $order->provider_order_id) {
+                Log::critical("Security Alert: Payment verification attempt with mismatched order ID. School: " . ($order->school_id ?? 'N/A') . " Expected: {$order->provider_order_id}, Got: " . var_export($proofOrderId, true));
+                return response()->json(['success' => false, 'message' => 'Invalid Payment Data: Order ID Mismatch'], 400);
             }
 
-            // For Stripe, the session_id is key.
-            if ($request->provider === 'stripe') {
-                $sessionId = $request->payment_data['session_id'] ?? null;
-                if ($sessionId !== $order->provider_order_id) {
-                    return response()->json(['success' => false, 'message' => 'Invalid Payment Data: Session ID Mismatch'], 400);
-                }
+            // Ask the GATEWAY what was paid. This used to pass $order->amount,
+            // which made the downstream amount check compare a value with itself.
+            $paidAmount = $gateway->fetchPaidAmount($request->payment_data);
+            if ($paidAmount === null) {
+                Log::error("Subscription: {$gatewayData['name']} could not confirm the paid amount for order {$order->id}.");
+                return response()->json([
+                    'success' => false,
+                    'message' => 'We could not confirm the payment amount. If money was debited your plan will activate shortly.',
+                ], 400);
             }
 
             $paymentId = $request->payment_data['razorpay_payment_id'] ?? $request->payment_data['session_id'] ?? 'unknown_' . time();
@@ -277,7 +324,7 @@ class SubscriptionController extends Controller
                 $paymentId,
                 'instant',
                 $request->payment_data,
-                $order->amount // Use order amount as verified for instant verify as we trust the signed gateway proof
+                $paidAmount
             );
 
             return response()->json(['success' => true, 'message' => 'Subscription active!']);
@@ -452,7 +499,13 @@ class SubscriptionController extends Controller
 
         $plan = Plan::findOrFail($request->plan_id);
         $amount = ($request->type === 'monthly') ? $plan->price_monthly : $plan->price_yearly;
-        $activeGateways = $this->gatewayManager->getActivePlatformGateways();
+
+        // Only gateways checkout can actually drive: a hosted redirect page, a
+        // script partial, or the UPI QR proof-upload flow. Listing all 43 meant
+        // picking one of the rest dead-ended on a Razorpay modal.
+        $activeGateways = $this->gatewayManager->getActivePlatformGateways()
+            ->filter(fn ($g) => self::supportsSubscriptionCheckout($g->name))
+            ->values();
 
         Log::info("Active gateways count: " . $activeGateways->count());
 

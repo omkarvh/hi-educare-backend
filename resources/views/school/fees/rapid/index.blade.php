@@ -144,6 +144,7 @@
                                 <option value="QR / UPI">QR / UPI</option>
                                 <option value="Cheque">Cheque</option>
                                 <option value="Bank Transfer">Bank Transfer</option>
+                                <option value="Other">Other</option>
                             </select>
                         </div>
                         <div class="form-group mb-2" id="rapid_txn_id_group" style="display: none;">

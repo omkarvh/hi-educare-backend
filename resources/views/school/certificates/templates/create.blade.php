@@ -145,14 +145,30 @@
                 @endif
                 <div class="card-body">
                     <div class="row">
-                        <div class="form-group col-md-4">
+                        <div class="form-group col-md-3">
                             <label>Template Type</label>
+                            @php $galleryCategory = ($selectedTemplate !== 'scratch' && $selectedTemplate) ? $selectedTemplate->category : null; @endphp
                             <select name="type" id="template_type" class="form-control" required>
                                 <option value="student">Student Certificate / ID Card</option>
-                                <option value="staff_id_card">Staff ID Card</option>
+                                <option value="staff_id_card" {{ $galleryCategory === 'staff_id_card' ? 'selected' : '' }}>Staff ID Card</option>
+                                <option value="marksheet" {{ strcasecmp((string) $galleryCategory, 'marksheet') === 0 ? 'selected' : '' }}>Report Card / Marksheet</option>
+                                <option value="admit_card" {{ strcasecmp((string) $galleryCategory, 'admit_card') === 0 ? 'selected' : '' }}>Admit Card / Hall Ticket</option>
+                                <option value="fee_receipt" {{ strcasecmp((string) $galleryCategory, 'fee_receipt') === 0 ? 'selected' : '' }}>Fee Receipt</option>
                             </select>
                         </div>
-                        <div class="form-group col-md-8">
+                        <div class="form-group col-md-3">
+                            <label>Used For</label>
+                            <select name="category" id="template_category" class="form-control">
+                                <option value="">Auto-detect from size</option>
+                                <option value="id_card" {{ $galleryCategory === 'id_card' ? 'selected' : '' }}>ID Card</option>
+                                <option value="certificate" {{ $galleryCategory === 'certificate' ? 'selected' : '' }}>Certificate / Document</option>
+                                <option value="marksheet" {{ strcasecmp((string) $galleryCategory, 'marksheet') === 0 ? 'selected' : '' }}>Report Card / Marksheet</option>
+                                <option value="admit_card" {{ strcasecmp((string) $galleryCategory, 'admit_card') === 0 ? 'selected' : '' }}>Admit Card / Hall Ticket</option>
+                                <option value="fee_receipt" {{ strcasecmp((string) $galleryCategory, 'fee_receipt') === 0 ? 'selected' : '' }}>Fee Receipt</option>
+                            </select>
+                            <small class="text-muted">Decides whether this design appears under ID Cards or under Certificates.</small>
+                        </div>
+                        <div class="form-group col-md-6">
                             <label>Template Name</label>
                             <input type="text" name="name" id="template_name" class="form-control"
                                    value="{{ $selectedTemplate !== 'scratch' && $selectedTemplate ? $selectedTemplate->name : '' }}"
@@ -161,6 +177,8 @@
                     </div>
 
                     @include('school.certificates.templates._card_size_fields')
+
+                    @include('school.certificates.templates._exit_document_flag')
 
                     {{-- Thumbnail Upload --}}
                     <div class="form-group">

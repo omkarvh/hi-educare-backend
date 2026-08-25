@@ -20,14 +20,22 @@ class StudentBirthdayNotification extends Notification implements ShouldQueue
     public $student;
     public $school;
     public $settings;
+    /** Optional personalised birthday card (Engagement module). */
+    public $cardUrl;
+    public $cardPath;
 
     /**
      * Create a new notification instance.
+     *
+     * @param  string|null $cardUrl  public URL of a rendered birthday card (push image)
+     * @param  string|null $cardPath public-disk path of the same card (email inline attach)
      */
-    public function __construct(Student $student)
+    public function __construct(Student $student, ?string $cardUrl = null, ?string $cardPath = null)
     {
         $this->student = $student;
         $this->school = $student->school;
+        $this->cardUrl = $cardUrl;
+        $this->cardPath = $cardPath;
 
         // Fetch settings for 'student_birthday'
         $this->settings = $this->school->notificationSettings()
@@ -73,19 +81,30 @@ class StudentBirthdayNotification extends Notification implements ShouldQueue
         $this->applySchoolSmtp($this->school);
 
         // Superadmin-editable email template (platform default) takes over when active.
-        if ($templated = $this->templatedMailMessage()) {
-            return $templated;
-        }
-        $className = $this->student->currentSession->schoolClass->name ?? 'N/A';
-        $sectionName = $this->student->currentSession->section->name ?? 'N/A';
+        $mail = $this->templatedMailMessage();
 
-        return (new MailMessage)
-            ->subject("Happy Birthday, {$this->student->first_name}!")
-            ->greeting("Dear Parent,")
-            ->line("On behalf of **{$this->school->name}**, we would like to wish your child, **{$this->student->first_name} {$this->student->last_name}** ({$className} - {$sectionName}), a very **Happy Birthday!** 🎂")
-            ->line("We hope they have a wonderful day filled with joy and celebration.")
-            ->line("Warm regards,")
-            ->line($this->school->name);
+        if (!$mail) {
+            $className = $this->student->currentSession->schoolClass->name ?? 'N/A';
+            $sectionName = $this->student->currentSession->section->name ?? 'N/A';
+
+            $mail = (new MailMessage)
+                ->subject("Happy Birthday, {$this->student->first_name}!")
+                ->greeting("Dear Parent,")
+                ->line("On behalf of **{$this->school->name}**, we would like to wish your child, **{$this->student->first_name} {$this->student->last_name}** ({$className} - {$sectionName}), a very **Happy Birthday!** 🎂")
+                ->line("We hope they have a wonderful day filled with joy and celebration.")
+                ->line("Warm regards,")
+                ->line($this->school->name);
+        }
+
+        // Attach the personalised card inline when one was rendered.
+        if ($this->cardPath && \Illuminate\Support\Facades\Storage::disk('public')->exists($this->cardPath)) {
+            $mail->attach(\Illuminate\Support\Facades\Storage::disk('public')->path($this->cardPath), [
+                'as'   => 'birthday-card.png',
+                'mime' => 'image/png',
+            ]);
+        }
+
+        return $mail;
     }
 
     /**
@@ -163,6 +182,7 @@ class StudentBirthdayNotification extends Notification implements ShouldQueue
                 'school' => $this->school,
                 'title' => $t->subject ?: '🎂 Happy Birthday!',
                 'body' => $t->body,
+                'image' => $this->cardUrl,
                 'data' => [
                     'type' => 'student_birthday',
                     'student_id' => (string) $this->student->id
@@ -177,6 +197,7 @@ class StudentBirthdayNotification extends Notification implements ShouldQueue
             'school' => $this->school,
             'title' => $title,
             'body' => $body,
+            'image' => $this->cardUrl,
             'data' => [
                 'type' => 'student_birthday',
                 'student_id' => (string) $this->student->id

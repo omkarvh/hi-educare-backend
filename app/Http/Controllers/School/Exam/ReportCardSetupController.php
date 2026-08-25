@@ -223,7 +223,7 @@ class ReportCardSetupController extends Controller
             $classes = SchoolClass::with('subjects')
                 ->whereIn('id', $classIds)
                 ->where('school_id', $schoolId)
-                ->get();
+                ->orderedByLevel()->get();
 
             foreach ($classes as $class) {
                 foreach ($class->subjects as $subject) {

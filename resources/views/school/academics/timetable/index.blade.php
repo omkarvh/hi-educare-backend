@@ -9,6 +9,17 @@
     }
     .tt-cell .conflict-msg { font-size: 0.72rem; line-height: 1.1; margin-top: 2px; }
     .tt-cell .select2-container { margin-bottom: 4px; }
+    /* Shift badge in the (blue) card header — force contrast so it doesn't inherit
+       the header's white anchor colour and vanish on the white pill. */
+    .tt-shift-badge {
+        display: inline-flex; align-items: center; gap: 5px;
+        background: #ffffff; color: #1f2d3d !important;
+        font-size: 0.72rem; font-weight: 600; line-height: 1;
+        padding: 4px 10px; border-radius: 12px; white-space: nowrap;
+        box-shadow: 0 1px 2px rgba(0,0,0,.15); text-decoration: none !important;
+    }
+    .tt-shift-badge:hover { background: #f1f5f9; color: #0b2239 !important; }
+    .tt-shift-badge i { color: #2563eb; }
 </style>
 @stop
 @section('content')
@@ -92,7 +103,15 @@
     <input type="hidden" name="section_id" value="{{ $selectedSection->id }}">
     <div class="card card-primary">
         <div class="card-header d-flex flex-wrap align-items-center">
-            <h3 class="card-title mb-0">Timetable for {{ $selectedSection->schoolClass->name }} - @term('section') {{ $selectedSection->name }}</h3>
+            <h3 class="card-title mb-0 d-flex align-items-center flex-wrap">
+                <span>Timetable for {{ $selectedSection->schoolClass->name }} - @term('section') {{ $selectedSection->name }}</span>
+                @if($periodSet)
+                <a href="{{ route('school.period-sets.index') }}" class="tt-shift-badge ml-2"
+                   title="This {{ term('class', lower: true) }} follows the '{{ $periodSet->name }}' period set — click to manage shifts">
+                    <i class="fas fa-clock"></i><span>{{ $periodSet->name }}</span>
+                </a>
+                @endif
+            </h3>
             <div class="ml-auto d-flex align-items-center" style="gap: 6px;">
                 <select id="copy-source-day" class="form-control form-control-sm" style="width: auto;">
                     <option value="">Copy a day…</option>

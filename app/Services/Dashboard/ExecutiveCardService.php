@@ -225,6 +225,7 @@ class ExecutiveCardService
                     ->selectRaw("CONCAT(school_classes.name, ' · ', sections.name) as label")
                     ->selectRaw('COUNT(*) as strength')
                     ->groupBy('school_classes.name', 'sections.name')
+                    ->orderByRaw('MIN(' . \App\Models\SchoolClass::levelOrderSql() . ')')
                     ->orderBy('school_classes.name')->orderBy('sections.name')
                     ->get()->keyBy('label');
             }
@@ -520,7 +521,9 @@ class ExecutiveCardService
                 ->selectRaw('school_classes.name as label')
                 ->selectRaw('SUM(CASE WHEN exam_marks.marks_obtained >= exam_mark_distributions.passing_marks THEN 1 ELSE 0 END) as passed')
                 ->selectRaw('SUM(CASE WHEN exam_marks.marks_obtained < exam_mark_distributions.passing_marks THEN 1 ELSE 0 END) as failed')
-                ->groupBy('school_classes.name')->orderBy('school_classes.name')->limit(8)->get()
+                ->groupBy('school_classes.name')
+                ->orderByRaw('MIN(' . \App\Models\SchoolClass::levelOrderSql() . ')')
+                ->orderBy('school_classes.name')->limit(8)->get()
                 ->map(function ($r) {
                     $tot = (int) $r->passed + (int) $r->failed;
                     return [

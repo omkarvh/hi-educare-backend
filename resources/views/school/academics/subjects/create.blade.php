@@ -37,10 +37,34 @@
                 </select>
                 <small class="text-muted">Compulsory subjects are taken by everyone in the section. Electives are chosen by students.</small>
             </div>
-            <div class="form-group mb-0" id="elective_group_div" style="display: {{ old('type') == 'elective' ? 'block' : 'none' }};">
+            <div class="form-group" id="elective_group_div" style="display: {{ old('type') == 'elective' ? 'block' : 'none' }};">
                 <label for="elective_group_name">Elective Group Name (Required for Electives)</label>
                 <input type="text" class="form-control" id="elective_group_name" name="elective_group_name" placeholder="e.g., Science Options, Second Language" value="{{ old('elective_group_name') }}">
                 <small class="text-muted">Group subjects together. e.g. 'French' and 'Spanish' belong to 'Second Language'.</small>
+            </div>
+
+            {{-- Optional class targeting. Empty = available to every class (default),
+                 so this never changes behaviour unless the admin ticks something. --}}
+            @php $aclSelected = collect(old('applicable_class_ids', []))->map(fn ($v) => (int) $v); @endphp
+            <div class="form-group mb-0 pt-3" style="border-top: 1px solid var(--tpl-border, #e9ecef);">
+                <label class="mb-1">Available for @terms('class') <span class="text-muted font-weight-normal">(optional)</span></label>
+                <small class="text-muted d-block mb-2">
+                    Tick the @terms('class', lower: true) this @term('subject', lower: true) is offered in — the Assign @terms('subject') screen then only shows it under those @terms('class', lower: true). Leave all unticked to keep it available to <strong>every</strong> @term('class', lower: true).
+                </small>
+                @forelse ($classes as $class)
+                    @if ($loop->first)<div class="row">@endif
+                        <div class="col-6 col-md-4">
+                            <div class="custom-control custom-checkbox mb-2">
+                                <input type="checkbox" class="custom-control-input" name="applicable_class_ids[]"
+                                       value="{{ $class->id }}" id="acl-{{ $class->id }}"
+                                       {{ $aclSelected->contains($class->id) ? 'checked' : '' }}>
+                                <label class="custom-control-label" for="acl-{{ $class->id }}">{{ $class->name }}</label>
+                            </div>
+                        </div>
+                    @if ($loop->last)</div>@endif
+                @empty
+                    <small class="text-muted">No @terms('class', lower: true) created yet.</small>
+                @endforelse
             </div>
         </div>
         <div class="tpl-card-foot">

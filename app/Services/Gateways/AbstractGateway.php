@@ -168,6 +168,44 @@ abstract class AbstractGateway implements PaymentGatewayInterface
     // =====================================================================
 
     /**
+     * May a payment be credited straight from browser-supplied proof?
+     *
+     * Only true when verifyPayment() checks something the browser CANNOT forge:
+     * a gateway signature over our own order id, or a server-to-server lookup.
+     * A gateway that merely returns true (manual/QR flows) must never satisfy an
+     * instant-verify endpoint — it has to be credited by webhook or by a human.
+     *
+     * Opt-in by design: the safe answer for an unknown gateway is "no".
+     */
+    public static function supportsInstantVerify(): bool
+    {
+        return false;
+    }
+
+    /**
+     * What the GATEWAY says was actually paid, in major units (rupees, not paise).
+     *
+     * This is the figure a credit must be checked against — never the amount we
+     * stored on our own order, which proves nothing. Null means this gateway
+     * cannot report it, in which case the payment must not be credited from a
+     * browser-driven path.
+     */
+    public function fetchPaidAmount(array $paymentData): ?float
+    {
+        return null;
+    }
+
+    /**
+     * The gateway-side order/reference id carried by a payment proof, so callers
+     * can confirm the proof belongs to THEIR order instead of someone else's.
+     * Null means the proof carries no order id we can check.
+     */
+    public function paymentOrderId(array $paymentData): ?string
+    {
+        return null;
+    }
+
+    /**
      * Build the array passed to verifyPayment() from the parent-portal /app
      * verification request. Default covers the common order_id + payment_id
      * case; gateways with a different shape override this.

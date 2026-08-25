@@ -198,6 +198,7 @@ body.rapid-mode-on .main-footer {
                     <option value="QR / UPI">QR / UPI</option>
                     <option value="Cheque">Cheque</option>
                     <option value="Bank Transfer">Bank Transfer</option>
+                    <option value="Other">Other</option>
                 </select>
             </div>
             <div class="col-md-3">

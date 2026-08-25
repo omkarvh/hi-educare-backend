@@ -82,7 +82,7 @@ class EventController extends Controller
 
     public function create()
     {
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         return view('school.events.create', compact('classes'));
     }
 
@@ -150,7 +150,7 @@ class EventController extends Controller
         if ($event->school_id !== Auth::user()->school_id) {
             abort(403, 'Unauthorized action.');
         }
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         return view('school.events.edit', compact('event', 'classes'));
     }
 

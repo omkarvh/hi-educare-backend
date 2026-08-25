@@ -15,6 +15,7 @@
 @stop
 
 @section('content')
+@include('school.website._tabs', ['activeTab' => 'overview'])
 @include('school.website._flash')
 
 {{-- Template CTA — the fast path to a complete site --}}

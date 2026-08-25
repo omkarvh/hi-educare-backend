@@ -299,14 +299,14 @@ class AssessmentAnalytics
     {
         $sessionId = AcademicContext::effectiveId();
 
-        return Student::query()
-            ->whereHas('sessions', function ($q) use ($classId, $sectionId, $sessionId) {
-                $q->where('school_class_id', $classId)
-                    ->when($sessionId, fn ($qq) => $qq->where('academic_session_id', $sessionId))
-                    ->when($sectionId, fn ($qq) => $qq->where('section_id', $sectionId));
-            })
-            ->orderByRaw('CAST(roll_no AS UNSIGNED), roll_no')
-            ->get(['id', 'first_name', 'last_name', 'roll_no', 'admission_no'])
+        $enr = Student::ENROLLMENT_ALIAS;
+
+        return Student::onRegister($sessionId)
+            ->withoutExited()
+            ->where("{$enr}.school_class_id", $classId)
+            ->when($sectionId, fn ($q) => $q->where("{$enr}.section_id", $sectionId))
+            ->orderByRaw('CAST(students.roll_no AS UNSIGNED), students.roll_no')
+            ->get(['students.id', 'students.first_name', 'students.last_name', 'students.roll_no', 'students.admission_no'])
             ->unique('id')
             ->values();
     }

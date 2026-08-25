@@ -38,12 +38,15 @@ body .main-sidebar .nav-sidebar .nav-link {
     border-left: 3px solid transparent !important;
     position: relative;
 }
+/* Active / open parent item: a colored left marker that follows the chosen
+   "Sidebar Accent Color" (--pw-sidebar-accent, injected by page.blade; falls
+   back to Projectworlds orange). Text color and hover/active backgrounds are
+   set per sidebar theme below so a light/white sidebar never renders
+   white-on-white (which made the active item invisible). */
 body .main-sidebar .nav-sidebar>.nav-item.menu-open>.nav-link,
 body .main-sidebar .nav-sidebar>.nav-item>.nav-link.active {
     background-color: transparent !important;
-    color: #ffffff !important;
-    border-left: 3px solid #f37021 !important;
-    /* Projectworlds Orange */
+    border-left: 3px solid var(--pw-sidebar-accent, #f37021) !important;
 }
 
 /* Hide default submenu icons */
@@ -58,17 +61,41 @@ body .main-sidebar .nav-sidebar>.nav-item>.nav-link.active {
     color: #8aa4af;
 }
 
-/* Active SUBMENU Item Styling */
-.nav-treeview>.nav-item>.nav-link.active {
-    background-color: #3e4146 !important;
-    /* A slightly lighter background */
-    color: #f37021 !important;
-    /* Projectworlds Orange text */
+/* --- Dark sidebars (sidebar-dark-*): white active text, subtle light hover --- */
+body .main-sidebar[class*="sidebar-dark-"] .nav-sidebar>.nav-item.menu-open>.nav-link,
+body .main-sidebar[class*="sidebar-dark-"] .nav-sidebar>.nav-item>.nav-link.active {
+    color: #ffffff !important;
+}
+body .main-sidebar[class*="sidebar-dark-"] .nav-sidebar .nav-link:hover {
+    background-color: rgba(255, 255, 255, 0.08) !important;
+}
+body .main-sidebar[class*="sidebar-dark-"] .nav-treeview>.nav-item>.nav-link.active {
+    background-color: rgba(255, 255, 255, 0.08) !important;
+    color: var(--pw-sidebar-accent, #f37021) !important;
     font-weight: bold;
 }
 
-body .main-sidebar .nav-sidebar .nav-link:hover {
-    background-color: #3e4146 !important;
+/* --- Light sidebars (sidebar-light-*): dark active text, subtle dark hover --- */
+body .main-sidebar[class*="sidebar-light-"] .nav-sidebar>.nav-item.menu-open>.nav-link,
+body .main-sidebar[class*="sidebar-light-"] .nav-sidebar>.nav-item>.nav-link.active {
+    color: #1f2d3d !important;
+}
+body .main-sidebar[class*="sidebar-light-"] .nav-sidebar .nav-link:hover {
+    background-color: rgba(0, 0, 0, 0.05) !important;
+}
+body .main-sidebar[class*="sidebar-light-"] .nav-treeview>.nav-item>.nav-link.active {
+    background-color: rgba(0, 0, 0, 0.05) !important;
+    color: var(--pw-sidebar-accent, #f37021) !important;
+    font-weight: bold;
+}
+
+/* The sidebar is docked, not a floating card. AdminLTE's `elevation-4`
+   (box-shadow: 0 14px 28px / 0 10px 10px) spreads a heavy Material drop
+   shadow in every direction — it reads as an odd, too-strong shadow,
+   especially on the light/white sidebar against the white content area.
+   Replace it with a soft shadow along the right edge only. */
+body .main-sidebar.elevation-4 {
+    box-shadow: 2px 0 12px rgba(0, 0, 0, 0.06) !important;
 }
 
 /* --- 3. Navbar Theme --- */

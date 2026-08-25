@@ -447,7 +447,7 @@ class FinanceReportController extends Controller
      */
     public function feeDues(Request $request)
     {
-        $classes = \App\Models\SchoolClass::all();
+        $classes = \App\Models\SchoolClass::orderedByLevel()->get();
         $reportData = null;
 
         if ($request->has('filter')) {
@@ -1119,7 +1119,7 @@ class FinanceReportController extends Controller
     public function defaultersList(Request $request)
     {
         $fee_types = \App\Models\FeeType::where('school_id', auth()->user()->school_id)->get();
-        $classes = \App\Models\SchoolClass::all();
+        $classes = \App\Models\SchoolClass::orderedByLevel()->get();
         $reportData = null;
 
         if ($request->has('filter')) {
@@ -1512,7 +1512,7 @@ class FinanceReportController extends Controller
     public function headWiseFeeReport(Request $request)
     {
         $sessions = AcademicSession::where('school_id', auth()->user()->school_id)->get();
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         $reportData = null;
 
         if ($request->has('filter')) {
@@ -1601,7 +1601,7 @@ class FinanceReportController extends Controller
         // Eager load sections so we can display them together in a premium multi-select
         $classes = SchoolClass::where('school_id', auth()->user()->school_id)
             ->with('sections')
-            ->get();
+            ->orderedByLevel()->get();
             
         $reportData = null;
 

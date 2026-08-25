@@ -31,19 +31,20 @@ body {
         <span id="current-lang">English</span>
     </a>
     <div class="dropdown-menu dropdown-menu-right">
-        <a class="dropdown-item" href="javascript:void(0)" onclick="switchLang('en')">🇬🇧 English</a>
-        <a class="dropdown-item" href="javascript:void(0)" onclick="switchLang('hi')">🇮🇳 Hindi</a>
-        <a class="dropdown-item" href="javascript:void(0)" onclick="switchLang('mr')">महाराष्ट्र Marathi</a>
-        <a class="dropdown-item" href="javascript:void(0)" onclick="switchLang('gu')">ગુજરાત Gujarati</a>
-        <a class="dropdown-item" href="javascript:void(0)" onclick="switchLang('ta')">தமிழ் Tamil</a>
-        <a class="dropdown-item" href="javascript:void(0)" onclick="switchLang('te')">తెలుగు Telugu</a>
-        <a class="dropdown-item" href="javascript:void(0)" onclick="switchLang('bn')">বাংলা Bengali</a>
-        <a class="dropdown-item" href="javascript:void(0)" onclick="switchLang('pa')">ਪੰਜਾਬੀ Punjabi</a>
+        <a class="dropdown-item" href="javascript:void(0)" onclick="switchLang('en')">&#127468;&#127463; English</a>
+        <a class="dropdown-item" href="javascript:void(0)" onclick="switchLang('hi')">&#127470;&#127475; Hindi</a>
+        <a class="dropdown-item" href="javascript:void(0)" onclick="switchLang('mr')">&#2350;&#2361;&#2366;&#2352;&#2366;&#2359;&#2381;&#2335;&#2381;&#2352; Marathi</a>
+        <a class="dropdown-item" href="javascript:void(0)" onclick="switchLang('gu')">&#2711;&#2753;&#2716;&#2736;&#2750;&#2724; Gujarati</a>
+        <a class="dropdown-item" href="javascript:void(0)" onclick="switchLang('ta')">&#2980;&#2990;&#3007;&#2996;&#3021; Tamil</a>
+        <a class="dropdown-item" href="javascript:void(0)" onclick="switchLang('te')">&#3108;&#3142;&#3122;&#3137;&#3095;&#3137; Telugu</a>
+        <a class="dropdown-item" href="javascript:void(0)" onclick="switchLang('bn')">&#2476;&#2494;&#2434;&#2482;&#2494; Bengali</a>
+        <a class="dropdown-item" href="javascript:void(0)" onclick="switchLang('as')">&#2437;&#2488;&#2478;&#2496;&#2479;&#2492;&#2494; Assamese</a>
+        <a class="dropdown-item" href="javascript:void(0)" onclick="switchLang('pa')">&#2602;&#2672;&#2588;&#2622;&#2604;&#2624; Punjabi</a>
         <div class="dropdown-divider"></div>
-        <a class="dropdown-item" href="javascript:void(0)" onclick="switchLang('sw')">🇰🇪 Swahili</a>
-        <a class="dropdown-item" href="javascript:void(0)" onclick="switchLang('ha')">🇳🇬 Hausa</a>
-        <a class="dropdown-item" href="javascript:void(0)" onclick="switchLang('yo')">🇳🇬 Yoruba</a>
-        <a class="dropdown-item" href="javascript:void(0)" onclick="switchLang('ig')">🇳🇬 Igbo</a>
+        <a class="dropdown-item" href="javascript:void(0)" onclick="switchLang('sw')">&#127472;&#127466; Swahili</a>
+        <a class="dropdown-item" href="javascript:void(0)" onclick="switchLang('ha')">&#127475;&#127468; Hausa</a>
+        <a class="dropdown-item" href="javascript:void(0)" onclick="switchLang('yo')">&#127475;&#127468; Yoruba</a>
+        <a class="dropdown-item" href="javascript:void(0)" onclick="switchLang('ig')">&#127475;&#127468; Igbo</a>
     </div>
 </li>
 
@@ -110,7 +111,7 @@ function switchLang(langCode) {
     var labels = {
         'en': 'English', 'hi': 'Hindi', 'mr': 'Marathi',
         'gu': 'Gujarati', 'ta': 'Tamil', 'te': 'Telugu',
-        'bn': 'Bengali', 'pa': 'Punjabi',
+        'bn': 'Bengali', 'as': 'Assamese', 'pa': 'Punjabi',
         'sw': 'Swahili', 'ha': 'Hausa', 'yo': 'Yoruba', 'ig': 'Igbo'
     };
     var el = document.getElementById('current-lang');
@@ -135,7 +136,7 @@ document.addEventListener('DOMContentLoaded', function() {
         var labels = {
             'en': 'English', 'hi': 'Hindi', 'mr': 'Marathi',
             'gu': 'Gujarati', 'ta': 'Tamil', 'te': 'Telugu',
-            'bn': 'Bengali', 'pa': 'Punjabi',
+            'bn': 'Bengali', 'as': 'Assamese', 'pa': 'Punjabi',
             'sw': 'Swahili', 'ha': 'Hausa', 'yo': 'Yoruba', 'ig': 'Igbo'
         };
         var el = document.getElementById('current-lang');
@@ -148,6 +149,7 @@ document.addEventListener('DOMContentLoaded', function() {
             'hi': 'Noto Sans Devanagari',
             'mr': 'Noto Sans Devanagari',
             'bn': 'Noto Sans Bengali',
+            'as': 'Noto Sans Bengali',
             'ta': 'Noto Sans Tamil',
             'te': 'Noto Sans Telugu',
             'gu': 'Noto Sans Gujarati',

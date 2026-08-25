@@ -75,6 +75,74 @@
                 </button>
             </div>
         </form>
+
+        {{-- Parent app visibility -------------------------------------------------
+             A separate form on purpose: this one writes parent_hidden_features only.
+             The form above owns disabled_modules, which is school-wide and also
+             drives the staff sidebar. --}}
+        <form action="{{ route('school.modules.parent-visibility.update') }}" method="POST" id="parentVisibilityForm" class="mt-4">
+            @csrf
+            @method('PUT')
+
+            <div class="tpl-card no-hover mb-3">
+                <div class="tpl-card-head">
+                    <h5 class="tpl-card-title"><i class="fas fa-mobile-alt"></i> Parent App Visibility</h5>
+                </div>
+                <div class="tpl-card-body">
+                    <div class="tpl-banner mb-3">
+                        <i class="fas fa-info-circle"></i>
+                        Switch off anything you don't want <strong>parents</strong> to see. Your staff keep full access &mdash; this does not disable the module.
+                    </div>
+
+                    <div class="mod-grid">
+                        @foreach($parentGatedKeys as $key)
+                            @php
+                                $module = $modules[$key] ?? null;
+                                $inPlan = in_array($key, $planFeatures);
+                                $isRestricted = in_array($key, $restrictedModules);
+                                $isDisabled = in_array($key, $disabledModules);
+                                $available = $module && $inPlan && !$isRestricted && !$isDisabled;
+                                $isHidden = in_array($key, $parentHidden);
+                            @endphp
+                            @continue(!$module)
+
+                            <div class="tpl-card mod-card {{ $available ? '' : 'pv-unavailable' }}">
+                                <div class="mod-card-top">
+                                    <div class="tpl-ico"><i class="{{ $module['icon'] }}"></i></div>
+                                    <div class="mod-name">{{ $module['name'] }}</div>
+                                </div>
+
+                                @if(!$inPlan)
+                                    <div><span class="tpl-chip is-amber"><i class="fas fa-lock mr-1"></i>Not in Plan</span></div>
+                                @elseif($isRestricted)
+                                    <div><span class="tpl-chip is-red"><i class="fas fa-ban mr-1"></i>Restricted by Admin</span></div>
+                                @elseif($isDisabled)
+                                    <div><span class="tpl-chip is-red"><i class="fas fa-power-off mr-1"></i>Module Off</span></div>
+                                    <div class="mod-note">Switched off for the whole school above, so parents can't see it either.</div>
+                                @else
+                                    <div class="mod-toggle">
+                                        <label class="tpl-switch">
+                                            <input type="checkbox"
+                                                   name="parent_visible_modules[]"
+                                                   value="{{ $key }}"
+                                                   {{ !$isHidden ? 'checked' : '' }}>
+                                            <span class="slider"></span>
+                                        </label>
+                                        <span class="mod-state">{{ $isHidden ? 'Hidden from parents' : 'Visible to parents' }}</span>
+                                    </div>
+                                @endif
+                            </div>
+                        @endforeach
+                    </div>
+
+                    <div class="mt-3">
+                        <button type="submit" class="btn tpl-btn-primary">
+                            <i class="fas fa-save mr-1"></i> Save Parent Visibility
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </form>
     </div>
 
     <div class="col-lg-4">
@@ -91,9 +159,13 @@
                     <div class="mod-help-title">Impact on data</div>
                     <p class="mod-help-text">Disabling a module only hides the interface. Existing data remains safe in the database but will not be accessible until the module is re-enabled.</p>
                 </div>
-                <div class="mod-help-block mb-0">
+                <div class="mod-help-block">
                     <div class="mod-help-title">Subscription impact</div>
-                    <p class="mod-help-text mb-0">Modules marked as "Not in Plan" are restricted based on your current subscription. Contact support to upgrade your plan.</p>
+                    <p class="mod-help-text">Modules marked as "Not in Plan" are restricted based on your current subscription. Contact support to upgrade your plan.</p>
+                </div>
+                <div class="mod-help-block mb-0">
+                    <div class="mod-help-title">Staff vs parents</div>
+                    <p class="mod-help-text mb-0">Switching a module off above removes it for <strong>everyone</strong>, staff included. To keep a module for your team but hide it from families, leave it on and use <strong>Parent App Visibility</strong> instead.</p>
                 </div>
             </div>
         </div>
@@ -118,6 +190,9 @@
     .mod-help-block { margin-bottom: 16px; }
     .mod-help-title { font-weight: 700; font-size: .85rem; color: var(--tpl-text); margin-bottom: 4px; }
     .mod-help-text { font-size: .8rem; color: var(--tpl-text-3); line-height: 1.5; margin-bottom: 0; }
+    /* Parent-visibility cards for modules the school can't currently expose read as
+       context, not as choices. */
+    .pv-unavailable { opacity: .55; }
 </style>
 @stop
 

@@ -106,8 +106,83 @@ class ReportController extends Controller
     }
 
     /**
-     * Export the filtered logs to CSV.
+     * Export the filtered login logs to CSV.
      */
+    public function exportLogins(Request $request): \Symfony\Component\HttpFoundation\StreamedResponse
+    {
+        $query = LoginLog::with(['user', 'school'])->latest('login_at');
+
+        // Apply same filters as loginReport()
+        if ($request->filled('school_id')) {
+            $query->where('school_id', $request->school_id);
+        }
+
+        if ($request->filled('user_type')) {
+            $query->whereHas('user', function ($q) use ($request) {
+                $q->where('user_type', $request->user_type);
+            });
+        }
+
+        if ($request->filled('start_date')) {
+            $query->whereDate('login_at', '>=', $request->start_date);
+        }
+
+        if ($request->filled('end_date')) {
+            $query->whereDate('login_at', '<=', $request->end_date);
+        }
+
+        if ($request->filled('search')) {
+            $search = $request->search;
+            $query->where(function ($q) use ($search) {
+                $q->whereHas('user', function ($u) use ($search) {
+                    $u->where('name', 'like', "%{$search}%")
+                      ->orWhere('email', 'like', "%{$search}%");
+                })->orWhere('ip_address', 'like', "%{$search}%");
+            });
+        }
+
+        $filename = "login_audit_report_" . date('Y-m-d_H-i') . ".csv";
+
+        return response()->streamDownload(function () use ($query): void {
+            $handle = fopen('php://output', 'w');
+            fputcsv($handle, ['#', 'Date & Time', 'Name', 'Email', 'Role', 'School', 'IP Address', 'Browser', 'OS']);
+
+            $count = 0;
+            $query->chunk(500, function ($logs) use ($handle, &$count): void {
+                foreach ($logs as $log) {
+                    $ua = $log->user_agent ?? '';
+                    $browser = 'Unknown';
+                    $os = 'Unknown';
+
+                    if (strpos($ua, 'Windows') !== false) $os = 'Windows';
+                    elseif (strpos($ua, 'Android') !== false) $os = 'Android';
+                    elseif (strpos($ua, 'iPhone') !== false || strpos($ua, 'iPad') !== false) $os = 'iOS';
+                    elseif (strpos($ua, 'Macintosh') !== false) $os = 'macOS';
+                    elseif (strpos($ua, 'Linux') !== false) $os = 'Linux';
+
+                    if (strpos($ua, 'Chrome') !== false) $browser = 'Chrome';
+                    elseif (strpos($ua, 'Firefox') !== false) $browser = 'Firefox';
+                    elseif (strpos($ua, 'Safari') !== false) $browser = 'Safari';
+                    elseif (strpos($ua, 'Edge') !== false) $browser = 'Edge';
+
+                    fputcsv($handle, [
+                        ++$count,
+                        $log->login_at ? $log->login_at->format('Y-m-d H:i:s') : 'N/A',
+                        $log->user->name ?? 'Deleted User',
+                        $log->user->email ?? 'N/A',
+                        ucfirst(str_replace('_', ' ', $log->user->user_type ?? 'Unknown')),
+                        $log->school->name ?? 'N/A',
+                        $log->ip_address ?? '-',
+                        $browser,
+                        $os,
+                    ]);
+                }
+            });
+
+            fclose($handle);
+        }, $filename);
+    }
+
     /**
      * Display a filtered list of schools with usage KPIs.
      */

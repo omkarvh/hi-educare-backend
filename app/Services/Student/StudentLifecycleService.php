@@ -123,6 +123,105 @@ class StudentLifecycleService
     }
 
     /**
+     * Record a student's exit — the single entry point for "this child has left".
+     *
+     * Wraps leave()/graduate() and adds the paperwork the register needs (why,
+     * when, from which class, under which TC number). The TC itself is printed
+     * by the certificate engine exactly as before; this only records that it was.
+     *
+     * ORDER MATTERS: the class/session snapshot is taken from the live enrollment
+     * BEFORE leave() closes it. Reversing these two steps produces a register
+     * full of blank classes, and the enrollment is already gone by the time you
+     * notice. @see docs/student-exit-tc-plan.md §7
+     */
+    public function recordExit(Student $student, StudentExitData $data): void
+    {
+        $this->assertNotTerminal($student);
+
+        if ($data->leavingDate->isAfter(now()->endOfDay())) {
+            throw new StudentLifecycleException('The leaving date cannot be in the future.');
+        }
+
+        if ($student->admission_date && $data->leavingDate->lt($student->admission_date)) {
+            throw new StudentLifecycleException('The leaving date cannot be before the admission date.');
+        }
+
+        // Snapshot FIRST — see the note above.
+        $enrollment = $this->currentActiveEnrollment($student);
+        $exitClassId = $enrollment?->school_class_id;
+        $exitSessionId = $enrollment?->academic_session_id
+            ?? $this->years->currentOrNull($student->school_id)?->id;
+
+        DB::transaction(function () use ($student, $data, $exitClassId, $exitSessionId) {
+            // Delegate the status transition so both status fields stay in sync.
+            if ($data->isGraduation()) {
+                $this->graduate($student);
+                if ($data->reason !== null) {
+                    $student->reason_for_leaving = $data->reason;
+                }
+            } else {
+                $this->leave($student, $data->reason);
+            }
+
+            $student->forceFill([
+                'exit_type'       => $data->exitType,
+                'leaving_date'    => $data->leavingDate->toDateString(),
+                'exit_class_id'   => $exitClassId,
+                'exit_session_id' => $exitSessionId,
+                'exited_by'       => auth()->id(),
+                'tc_number'       => $data->tcNumber,
+                'tc_issued_on'    => $data->tcIssuedOn?->toDateString(),
+                'tc_document_id'  => $data->tcDocumentId,
+            ])->save();
+        });
+    }
+
+    /**
+     * Undo an exit recorded in error. The student comes back on roll and the
+     * exit columns are cleared — except `tc_number`, which is deliberately kept.
+     *
+     * A TC that was physically printed and handed to a parent exists in the
+     * world whether or not we later changed our mind. Freeing the number for
+     * reuse would let two children hold the same TC number, which is precisely
+     * what an auditor looks for.
+     */
+    public function cancelExit(Student $student, ?string $reason = null): void
+    {
+        if (! $student->hasExited()) {
+            throw new StudentLifecycleException('This student has not been marked as exited.');
+        }
+
+        DB::transaction(function () use ($student, $reason) {
+            if ($student->status === Student::STATUS_PASSED_OUT) {
+                // reactivate() refuses graduates by design, so undo the graduation
+                // on the enrollment first, then bring the person back.
+                $current = $this->years->currentOrNull($student->school_id);
+                if ($current) {
+                    StudentSession::where('student_id', $student->id)
+                        ->where('academic_session_id', $current->id)
+                        ->where('status', StudentSession::STATUS_GRADUATED)
+                        ->update(['status' => StudentSession::STATUS_ACTIVE]);
+                }
+                $student->update(['status' => Student::STATUS_ACTIVE]);
+            } else {
+                $this->reactivate($student);
+            }
+
+            $student->forceFill([
+                'exit_type'          => null,
+                'leaving_date'       => null,
+                'exit_class_id'      => null,
+                'exit_session_id'    => null,
+                'exited_by'          => null,
+                'tc_issued_on'       => null,
+                'tc_document_id'     => null,
+                'reason_for_leaving' => $reason,   // why the exit was cancelled
+                // tc_number intentionally retained — see the docblock.
+            ])->save();
+        });
+    }
+
+    /**
      * Invariant check (for tests + a future student:doctor): the person's status
      * must be consistent with their latest enrollment.
      */

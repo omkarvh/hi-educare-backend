@@ -147,6 +147,14 @@ class TemplateVariables
             'school_short_name' => ['label' => 'School Short Name', 'sample' => 'YIS'],
         ],
 
+        'lead_application_request' => [
+            'student_name'      => ['label' => 'Student Name',       'sample' => 'Aarav Sharma'],
+            'application_no'    => ['label' => 'Application Number', 'sample' => 'APP-4F2A19'],
+            'link'              => ['label' => 'Application Link',   'sample' => 'https://school.example.com/apply/yis/complete'],
+            'school_name'       => ['label' => 'School Name',        'sample' => 'Yug International'],
+            'school_short_name' => ['label' => 'School Short Name',  'sample' => 'YIS'],
+        ],
+
         'live_class_start' => [
             'student_name'      => ['label' => 'Student Name (First)', 'sample' => 'Aarav'],
             'subject'           => ['label' => 'Subject',              'sample' => 'Mathematics'],
@@ -238,6 +246,34 @@ class TemplateVariables
             'current_month_total' => ['label' => 'Current Month Total',  'sample' => '3,000.00'],
             'total_due'           => ['label' => 'Total Due',            'sample' => '4,200.00'],
             'school_name'         => ['label' => 'School Name',          'sample' => 'Yug International'],
+        ],
+
+        // Gate Pass. These lists must stay in step with templateData() on
+        // GatePassIssuedNotification / GatePassMovementNotification — a variable
+        // offered here but not supplied there renders blank in a live message.
+        'gate_pass_issued' => [
+            'student_name'      => ['label' => 'Student Full Name',   'sample' => 'Aarav Sharma'],
+            'class_name'        => ['label' => 'Class & Section',     'sample' => 'Class IV A'],
+            'pass_no'           => ['label' => 'Pass Number',         'sample' => 'GP/YIS/2026/00042'],
+            'reason'            => ['label' => 'Reason',              'sample' => 'Sick / unwell'],
+            'exit_time'         => ['label' => 'Expected Exit Time',  'sample' => '11:30 AM'],
+            'escort_name'       => ['label' => 'Collected By',        'sample' => 'Rakesh Verma'],
+            'escort_relation'   => ['label' => 'Relation to Student', 'sample' => 'Uncle'],
+            'school_name'       => ['label' => 'School Name',         'sample' => 'Yug International'],
+            'school_short_name' => ['label' => 'School Short Name',   'sample' => 'YIS'],
+        ],
+        'gate_pass_exit' => [
+            'student_name'      => ['label' => 'Student Full Name',   'sample' => 'Aarav Sharma'],
+            'class_name'        => ['label' => 'Class & Section',     'sample' => 'Class IV A'],
+            'pass_no'           => ['label' => 'Pass Number',         'sample' => 'GP/YIS/2026/00042'],
+            'reason'            => ['label' => 'Reason',              'sample' => 'Sick / unwell'],
+            'direction'         => ['label' => 'Direction (out/in)',  'sample' => 'out'],
+            'time'              => ['label' => 'Time',                'sample' => '11:42 AM'],
+            'escort_name'       => ['label' => 'Collected By',        'sample' => 'Rakesh Verma'],
+            'escort_relation'   => ['label' => 'Relation to Student', 'sample' => 'Uncle'],
+            'gate_name'         => ['label' => 'Gate',                'sample' => 'Main Gate'],
+            'school_name'       => ['label' => 'School Name',         'sample' => 'Yug International'],
+            'school_short_name' => ['label' => 'School Short Name',   'sample' => 'YIS'],
         ],
     ];
 

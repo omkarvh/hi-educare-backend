@@ -31,6 +31,41 @@ class Student extends Model implements Auditable
     public const STATUS_PASSED_OUT = 'passed_out'; // completed the final year (graduate)
 
     /**
+     * WHY a student left, as opposed to `status` (the resulting standing).
+     *
+     * `status` answers "are they on our roll"; `exit_type` answers "what
+     * happened", which is what the TC register and the exit reports are for.
+     * Only `passed_out` maps to a different status — the other three are all
+     * `left`, because to every other part of the system they are identical.
+     *
+     * @see docs/student-exit-tc-plan.md
+     */
+    public const EXIT_TRANSFER_OUT = 'transfer_out'; // moving to another school (TC expected)
+    public const EXIT_WITHDRAWN    = 'withdrawn';    // dropped out / relocated
+    public const EXIT_PASSED_OUT   = 'passed_out';   // completed the final class
+    public const EXIT_STRUCK_OFF   = 'struck_off';   // long absence, expulsion, fee default
+
+    /** Exit type → label + the person status it produces. */
+    public const EXIT_TYPES = [
+        self::EXIT_TRANSFER_OUT => ['label' => 'Transfer Out', 'status' => self::STATUS_LEFT,       'badge' => 'primary'],
+        self::EXIT_WITHDRAWN    => ['label' => 'Withdrawn',    'status' => self::STATUS_LEFT,       'badge' => 'secondary'],
+        self::EXIT_PASSED_OUT   => ['label' => 'Passed Out',   'status' => self::STATUS_PASSED_OUT, 'badge' => 'info'],
+        self::EXIT_STRUCK_OFF   => ['label' => 'Struck Off',   'status' => self::STATUS_LEFT,       'badge' => 'danger'],
+    ];
+
+    /** Human label for a raw exit type ('transfer_out' → 'Transfer Out'). */
+    public static function exitTypeLabel(?string $type): string
+    {
+        return self::EXIT_TYPES[$type]['label'] ?? '—';
+    }
+
+    /** The person status a given exit type results in. */
+    public static function statusForExitType(string $type): string
+    {
+        return self::EXIT_TYPES[$type]['status'] ?? self::STATUS_LEFT;
+    }
+
+    /**
      * The attributes that are mass assignable.
      *
      * @var array<int, string>
@@ -58,6 +93,8 @@ class Student extends Model implements Auditable
         'blood_group',
         'national_id_number',
         'pen_number',
+        'apaar_id',
+        'sr_number',
         'photo',
         'father_name',
         'father_middle_name',
@@ -85,6 +122,14 @@ class Student extends Model implements Auditable
         'permanent_address',
         'status',
         'reason_for_leaving',
+        'exit_type',
+        'leaving_date',
+        'exit_class_id',
+        'exit_session_id',
+        'exited_by',
+        'tc_number',
+        'tc_issued_on',
+        'tc_document_id',
         'student_phone',
         'student_email',
         'admission_date',
@@ -110,12 +155,66 @@ class Student extends Model implements Auditable
     protected $casts = [
         'date_of_birth' => 'date',
         'admission_date' => 'date',
+        'leaving_date' => 'date',
+        'tc_issued_on' => 'date',
     ];
 
     // --- Relationships ---
     public function user()
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * The class/session the student was in AT THE MOMENT THEY LEFT.
+     *
+     * A snapshot, not a live lookup — see the migration. Reading the current
+     * enrollment instead would return null (the exit closed it) or, worse, the
+     * wrong class after a later re-organisation.
+     */
+    public function exitClass()
+    {
+        return $this->belongsTo(SchoolClass::class, 'exit_class_id');
+    }
+
+    public function exitSession()
+    {
+        return $this->belongsTo(AcademicSession::class, 'exit_session_id');
+    }
+
+    public function exitedBy()
+    {
+        return $this->belongsTo(User::class, 'exited_by');
+    }
+
+    /** The archived copy of the TC that was handed over, when one was linked. */
+    public function tcDocument()
+    {
+        return $this->belongsTo(GeneratedDocument::class, 'tc_document_id');
+    }
+
+    /**
+     * Every document ever archived for this student.
+     *
+     * The TC & Exit module reconciles against this: a student with an archived
+     * exit document who is still `active` has had a certificate printed that
+     * nobody followed up on.
+     */
+    public function generatedDocuments()
+    {
+        return $this->hasMany(GeneratedDocument::class);
+    }
+
+    /** Has this student left for good (as opposed to being temporarily on hold)? */
+    public function hasExited(): bool
+    {
+        return in_array($this->status, [self::STATUS_LEFT, self::STATUS_PASSED_OUT], true);
+    }
+
+    /** Students who have left — the TC register's population. */
+    public function scopeExited(Builder $query): Builder
+    {
+        return $query->whereIn('students.status', [self::STATUS_LEFT, self::STATUS_PASSED_OUT]);
     }
     public function sessions()
     {
@@ -224,6 +323,55 @@ class Student extends Model implements Auditable
     }
 
     /**
+     * Drop the students who LEFT during the session being looked at.
+     *
+     * Layers on top of onRegister() for screens that are still a register —
+     * marksheets, admit-card batches, class reports — but must not offer a child
+     * whose TC has already been issued. The school's rule: once an exit is
+     * recorded the student is gone from every screen; if someone genuinely needs
+     * them back, Cancel Exit is the one deliberate way in.
+     *
+     * Keyed on the ENROLLMENT outcome, not the person's status, and that is the
+     * whole subtlety:
+     *
+     *   - `left` (TC / withdrawn / struck off) — hidden, but only from the year
+     *     they left. A child who left in 2024-25 is still on 2023-24's register,
+     *     because in 2023-24 they were simply a pupil.
+     *   - `graduated` — NOT hidden. A final-year marksheet is printed after the
+     *     exams and often after the rollover has already passed them out; hiding
+     *     graduates here would make every alumnus's last report card
+     *     unprintable, which is a bug this codebase has already fixed once.
+     *   - `promoted` — NOT hidden, for the same reason onRegister() exists.
+     *
+     * Requires the enrollment join, so it only composes with onRegister() /
+     * onRoster(), never with a bare Student::query().
+     */
+    public function scopeWithoutExited(Builder $query): Builder
+    {
+        return $query->where(self::ENROLLMENT_ALIAS . '.status', '!=', StudentSession::STATUS_LEFT);
+    }
+
+    /**
+     * Exit exclusion as a PREDICATE ONLY — no join, no select list.
+     *
+     * Same relationship to withoutExited() that whereOnRegister() has to
+     * onRegister(): use this for COUNT / GROUP BY / DISTINCT / pluck, and
+     * wherever the query already has its own whereHas('sessions') filter.
+     */
+    public function scopeWhereNotExited(Builder $query, ?int $sessionId = null): Builder
+    {
+        $sessionId ??= AcademicContext::effectiveId();
+
+        if (! $sessionId) {
+            return $query;
+        }
+
+        return $query->whereDoesntHave('sessions', fn (Builder $q) => $q
+            ->where('academic_session_id', $sessionId)
+            ->where('status', StudentSession::STATUS_LEFT));
+    }
+
+    /**
      * Register membership as a PREDICATE ONLY — no join, no select list.
      *
      * Use this for aggregates: COUNT/GROUP BY/DISTINCT/pluck. The joined scopes above
@@ -292,6 +440,65 @@ class Student extends Model implements Auditable
                 "{$alias}.section_id as enrollment_section_id",
             ]);
     }
+    /**
+     * A short human label for a non-active enrolment OUTCOME in the session being
+     * viewed — "Promoted" / "Graduated" — or null when the student is active (or
+     * the status was never loaded). Drives the badge shown on the exam screens so
+     * a pupil who has been rolled up out of this class is never mistaken for a
+     * current one. Reads the `enrollment_status` alias that onRegister()/onRoster()
+     * already select, so it costs no extra query on those screens.
+     */
+    public function enrollmentStatusLabel(): ?string
+    {
+        return $this->labelForEnrollmentStatus($this->enrollment_status ?? null);
+    }
+
+    /**
+     * Same label, but resolves the status for an explicit session when the model
+     * was NOT loaded through the enrolment join (e.g. the marksheet output, which
+     * fetches the student by id). Falls back to a single lookup only when needed.
+     */
+    public function enrollmentStatusFor(int $sessionId): ?string
+    {
+        $status = $this->enrollment_status
+            ?? \Illuminate\Support\Facades\DB::table('student_session')
+                ->where('student_id', $this->id)
+                ->where('academic_session_id', $sessionId)
+                ->value('status');
+
+        return $this->labelForEnrollmentStatus($status);
+    }
+
+    /** Bootstrap badge colour matching the label (mirrors the student-list Outcome column). */
+    public function enrollmentStatusBadgeColor(): string
+    {
+        return StudentSession::outcomeBadge($this->enrollment_status ?? null);
+    }
+
+    /**
+     * Map a raw student_session.status to the SAME label the student list shows
+     * ('promoted' → 'Promoted', 'graduated' → 'Passed Out'), or null when the
+     * student is active/unknown so no badge is drawn.
+     */
+    private function labelForEnrollmentStatus(?string $status): ?string
+    {
+        if (!$status || $status === StudentSession::STATUS_ACTIVE) {
+            return null;
+        }
+
+        return StudentSession::outcomeLabel($status);
+    }
+
+    /**
+     * Narrow an already-joined register query to only the currently-studying
+     * (active) enrolments — the "Currently studying" toggle on the exam screens.
+     * Composes ONLY after onRegister()/onRoster(); a bare query has no `enr` join.
+     */
+    public function scopeCurrentlyStudyingOnly(Builder $query): Builder
+    {
+        return $query->where(self::ENROLLMENT_ALIAS . '.status', StudentSession::STATUS_ACTIVE);
+    }
+
     public function studentFees()
     {
         return $this->hasMany(StudentFee::class);
@@ -310,7 +517,10 @@ class Student extends Model implements Auditable
     }
     public function customFieldValues()
     {
-        return $this->hasMany(CustomFieldValue::class, 'record_id');
+        // See Staff::customFieldValues() — record_id is shared between students
+        // and staff, so the type filter is what keeps the two apart.
+        return $this->hasMany(CustomFieldValue::class, 'record_id')
+            ->where('custom_field_values.record_type', CustomFieldValue::TYPE_STUDENT);
     }
     public function login()
     {
@@ -413,6 +623,39 @@ class Student extends Model implements Auditable
      *
      * @return array
      */
+    /**
+     * "2015-03-21" → "Twenty First March Two Thousand Fifteen".
+     *
+     * Indian TCs and birth-date certificates print the date in words next to the
+     * numeric one, and boards reject the numeric form alone. Extracted from the
+     * DOB block so the leaving date can use the identical wording.
+     */
+    private function dateInWords($date): string
+    {
+        if (! $date) {
+            return '';
+        }
+
+        $carbon = \Carbon\Carbon::parse($date);
+
+        $ordinalDays = [
+            1 => 'First', 2 => 'Second', 3 => 'Third', 4 => 'Fourth', 5 => 'Fifth',
+            6 => 'Sixth', 7 => 'Seventh', 8 => 'Eighth', 9 => 'Ninth', 10 => 'Tenth',
+            11 => 'Eleventh', 12 => 'Twelfth', 13 => 'Thirteenth', 14 => 'Fourteenth', 15 => 'Fifteenth',
+            16 => 'Sixteenth', 17 => 'Seventeenth', 18 => 'Eighteenth', 19 => 'Nineteenth', 20 => 'Twentieth',
+            21 => 'Twenty First', 22 => 'Twenty Second', 23 => 'Twenty Third', 24 => 'Twenty Fourth', 25 => 'Twenty Fifth',
+            26 => 'Twenty Sixth', 27 => 'Twenty Seventh', 28 => 'Twenty Eighth', 29 => 'Twenty Ninth', 30 => 'Thirtieth',
+            31 => 'Thirty First'
+        ];
+
+        $dayWord = $ordinalDays[$carbon->day] ?? $carbon->day;
+        $yearWord = class_exists('NumberFormatter')
+            ? ucwords((new \NumberFormatter('en_IN', \NumberFormatter::SPELLOUT))->format($carbon->year))
+            : $carbon->year;
+
+        return $dayWord . ' ' . $carbon->format('F') . ' ' . $yearWord;
+    }
+
     public function getPlaceholderData()
     {
         $this->loadMissing([
@@ -425,25 +668,12 @@ class Student extends Model implements Auditable
             'transportAssignment.route',
             'transportAssignment.stop',
             'hostelAllocation.hostelRoom.hostel',
-            'customFieldValues.customField'
+            'customFieldValues.customField',
+            'exitClass',
+            'exitSession',
         ]);
 
-        $dobWords = '';
-        if ($this->date_of_birth) {
-            $carbon = \Carbon\Carbon::parse($this->date_of_birth);
-            $ordinalDays = [
-                1 => 'First', 2 => 'Second', 3 => 'Third', 4 => 'Fourth', 5 => 'Fifth',
-                6 => 'Sixth', 7 => 'Seventh', 8 => 'Eighth', 9 => 'Ninth', 10 => 'Tenth',
-                11 => 'Eleventh', 12 => 'Twelfth', 13 => 'Thirteenth', 14 => 'Fourteenth', 15 => 'Fifteenth',
-                16 => 'Sixteenth', 17 => 'Seventeenth', 18 => 'Eighteenth', 19 => 'Nineteenth', 20 => 'Twentieth',
-                21 => 'Twenty First', 22 => 'Twenty Second', 23 => 'Twenty Third', 24 => 'Twenty Fourth', 25 => 'Twenty Fifth',
-                26 => 'Twenty Sixth', 27 => 'Twenty Seventh', 28 => 'Twenty Eighth', 29 => 'Twenty Ninth', 30 => 'Thirtieth',
-                31 => 'Thirty First'
-            ];
-            $dayWord = $ordinalDays[$carbon->day] ?? $carbon->day;
-            $yearWord = class_exists('NumberFormatter') ? ucwords((new \NumberFormatter('en_IN', \NumberFormatter::SPELLOUT))->format($carbon->year)) : $carbon->year;
-            $dobWords = $dayWord . ' ' . $carbon->format('F') . ' ' . $yearWord;
-        }
+        $dobWords = $this->dateInWords($this->date_of_birth);
 
         $placeholders = [
             // Student Basic Details
@@ -519,6 +749,22 @@ class Student extends Model implements Auditable
             '[academic_session]' => $this->currentSession?->academicSession?->name,
             '[academic_year]' => $this->currentSession?->academicSession?->name,
 
+            // Exit / Transfer Certificate details.
+            //
+            // Purely additive: these are blank for a student still on the roll, and
+            // `[input:Label]` fields keep working exactly as before, so a school
+            // that prefers typing the TC number by hand loses nothing. The value is
+            // that a TC reprinted years later still shows the class they actually
+            // left from, because exit_class_id is a snapshot rather than a lookup.
+            '[tc_number]' => $this->tc_number,
+            '[tc_issue_date]' => optional($this->tc_issued_on)->format('d F, Y'),
+            '[leaving_date]' => optional($this->leaving_date)->format('d F, Y'),
+            '[leaving_date_words]' => $this->dateInWords($this->leaving_date),
+            '[reason_for_leaving]' => $this->reason_for_leaving,
+            '[exit_type_label]' => $this->exit_type ? self::exitTypeLabel($this->exit_type) : '',
+            '[last_class]' => $this->exitClass?->name ?? $this->currentSession?->schoolClass?->name,
+            '[last_session]' => $this->exitSession?->name ?? $this->currentSession?->academicSession?->name,
+
             // Contact Aliases (for DPS-style receipt templates)
             '[mobile_no]' => $this->father_phone ?? $this->student_phone,
 
@@ -546,8 +792,15 @@ class Student extends Model implements Auditable
 
             // Dynamic Placeholders
             '[current_date]' => now()->format('d F, Y'),
-            // Add a simple QR code as a default/fallback
-            '[qr_code_url]' => 'https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=AdmNo:' . $this->admission_no,
+            // Admission-number QR — rendered locally as an SVG data URI (no remote
+            // api.qrserver.com dependency: that stalled headless-Chrome renders and
+            // tainted the client-side card canvas, breaking image export).
+            '[qr_code_url]' => $this->admissionQrDataUri(),
+            // Admission-number Code128 barcode, rendered locally as a PNG data URI.
+            // Designers should use this instead of a remote barcode service
+            // (barcode.tec-it.com etc.) — remote images hang the render and taint
+            // the client-side image export.
+            '[barcode_url]' => $this->admissionBarcodeDataUri(),
             // Secure, signed, school-scoped QR for QR-attendance scanning (locally rendered SVG).
             '[secure_attendance_qr]' => $this->secureAttendanceQrDataUri(),
         ];
@@ -578,6 +831,39 @@ class Student extends Model implements Auditable
             return 'data:image/svg+xml;base64,' . base64_encode($svg);
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::error('Secure attendance QR (student) error: ' . $e->getMessage());
+            return '';
+        }
+    }
+
+    /**
+     * Plain admission-number QR as a local SVG data URI. Replaces the old
+     * api.qrserver.com URL so cards render with no network round-trip (same
+     * approach as the staff card and secureAttendanceQrDataUri()).
+     */
+    private function admissionQrDataUri(): string
+    {
+        try {
+            $svg = \SimpleSoftwareIO\QrCode\Facades\QrCode::format('svg')->size(150)->margin(0)
+                ->generate('AdmNo:' . $this->admission_no);
+            return 'data:image/svg+xml;base64,' . base64_encode($svg);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Admission QR (student) error: ' . $e->getMessage());
+            return '';
+        }
+    }
+
+    /**
+     * Admission-number Code128 barcode as a local PNG data URI (Milon\Barcode),
+     * the same library the staff card uses. Local so it never triggers a network
+     * fetch during render or a canvas taint during client-side image export.
+     */
+    private function admissionBarcodeDataUri(): string
+    {
+        try {
+            $png = (new \Milon\Barcode\DNS1D())->getBarcodePNG((string) ($this->admission_no ?? $this->id), 'C128', 2, 40);
+            return 'data:image/png;base64,' . $png;
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Admission barcode (student) error: ' . $e->getMessage());
             return '';
         }
     }
@@ -951,6 +1237,66 @@ class Student extends Model implements Auditable
         $electives = $studentTrack->elective_subject_ids ?? [];
 
         return in_array($subjectId, $electives);
+    }
+
+    /**
+     * The elective subject IDs this student is actually enrolled in for a given
+     * session, drawn from BOTH elective systems the app supports:
+     *
+     *   • "Assign Electives" screen  → student_elective_subjects pivot (session-scoped)
+     *   • CBC tracks                 → StudentCbcTrack::elective_subject_ids
+     *
+     * An EMPTY array is meaningful: it means "no elective choice has been
+     * recorded for this student", and callers MUST treat that as "takes every
+     * subject" so classes that never used the feature are untouched.
+     */
+    public function enrolledElectiveSubjectIds(int $sessionId): array
+    {
+        // System A — the general-purpose Assign Electives screen.
+        $assigned = \Illuminate\Support\Facades\DB::table('student_elective_subjects')
+            ->where('student_id', $this->id)
+            ->where('academic_session_id', $sessionId)
+            ->pluck('subject_id')
+            ->all();
+
+        if (!empty($assigned)) {
+            return array_map('intval', $assigned);
+        }
+
+        // System B — CBC track electives (only present for CBC schools).
+        $track = $this->cbcTrack;
+        if ($track && !empty($track->elective_subject_ids)) {
+            return array_map('intval', (array) $track->elective_subject_ids);
+        }
+
+        return [];
+    }
+
+    /**
+     * Should this subject appear on this student's exam outputs — marksheet,
+     * admit card, marks-entry grid — for the given session?
+     *
+     * Rule (deliberately fail-open so legacy data never breaks):
+     *   • Compulsory / untyped subjects always show.
+     *   • An elective shows only if the student chose it …
+     *   • … UNLESS the student has no elective choice recorded at all, in which
+     *     case everything shows (an un-assigned class behaves exactly as before).
+     */
+    public function takesExamSubject(Subject $subject, int $sessionId): bool
+    {
+        // Only elective-type subjects are ever filtered. Compulsory stays.
+        if (($subject->type ?? null) !== 'elective') {
+            return true;
+        }
+
+        $chosen = $this->enrolledElectiveSubjectIds($sessionId);
+
+        // No elective choices recorded anywhere → don't filter (show all).
+        if (empty($chosen)) {
+            return true;
+        }
+
+        return in_array((int) $subject->id, $chosen, true);
     }
 
     /**

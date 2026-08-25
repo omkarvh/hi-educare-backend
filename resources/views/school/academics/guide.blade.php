@@ -198,7 +198,9 @@
                         <tr><td>academics.subject.manage</td><td>{{ terms('subject') }} incl. bulk upload</td></tr>
                         <tr><td>academics.assign_subject.manage</td><td>Assign {{ terms('subject', lower: true) }} &amp; electives</td></tr>
                         <tr><td>academics.assign_teacher.manage</td><td>{{ term('class') }} in-charge assignment</td></tr>
-                        <tr><td>academics.timetable.manage</td><td>Periods, timetable, teacher view, substitutions</td></tr>
+                        <tr><td>academics.timetable.view</td><td>View timetables, teacher schedules &amp; printouts (read-only)</td></tr>
+                        <tr><td>academics.timetable.manage</td><td>Edit the class timetable grid (builder)</td></tr>
+                        <tr><td>academics.timetable.setup</td><td>Period sets/shifts, periods, load rules, substitutions</td></tr>
                         <tr><td>academics.promote.manage</td><td>Promote students</td></tr>
                     </tbody>
                 </table>

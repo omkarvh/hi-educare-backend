@@ -90,10 +90,14 @@ class CashfreeGateway extends AbstractGateway
         $customerPhone = $notes['phone'] ?? '9999999999';
         $customerName = $notes['firstname'] ?? 'Parent';
 
-        // Build the return URL
-        $returnUrl = (isset($notes['type']) && $notes['type'] === 'fee_payment')
-            ? route('parent.fees.payment.cashfree.callback', ['order_id' => '{order_id}'])
-            : route('school.subscription.success');
+        // Where Cashfree sends the browser back to. Redirect-style methods (UPI
+        // intent, net banking) leave the page, so this must belong to whatever
+        // started the payment — a wallet top-up landing on the subscription
+        // success page would silently look like a failure.
+        $returnUrl = $notes['return_url']
+            ?? ((isset($notes['type']) && $notes['type'] === 'fee_payment')
+                ? route('parent.fees.payment.cashfree.callback', ['order_id' => '{order_id}'])
+                : route('school.subscription.success'));
 
         $payload = [
             'order_id' => $orderId,
@@ -208,6 +212,48 @@ class CashfreeGateway extends AbstractGateway
             Log::error("Cashfree API Error during verification: " . $e->getMessage());
             return false;
         }
+    }
+
+    /**
+     * verifyPayment() is a server-to-server order fetch against Cashfree, so the
+     * browser cannot fake it — this gateway may settle an instant verify.
+     */
+    public static function supportsInstantVerify(): bool
+    {
+        return true;
+    }
+
+    public function paymentOrderId(array $paymentData): ?string
+    {
+        return $paymentData['order_id'] ?? $paymentData['cf_order_id'] ?? null;
+    }
+
+    /**
+     * What Cashfree says it collected, in major units. verifyPayment() already
+     * reads order_amount off this same response and only logs it.
+     */
+    public function fetchPaidAmount(array $paymentData): ?float
+    {
+        $orderId = $paymentData['order_id'] ?? $paymentData['cf_order_id'] ?? null;
+        if (!$orderId) {
+            return null;
+        }
+
+        try {
+            $response = Http::withHeaders($this->getHeaders())
+                ->get($this->getBaseUrl() . '/orders/' . $orderId);
+
+            if ($response->successful()) {
+                $data = $response->json();
+                if (($data['order_status'] ?? '') === 'PAID' && isset($data['order_amount'])) {
+                    return (float) $data['order_amount'];
+                }
+            }
+        } catch (\Exception $e) {
+            Log::error("Cashfree fetchPaidAmount failed for {$orderId}: " . $e->getMessage());
+        }
+
+        return null;
     }
 
     /**

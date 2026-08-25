@@ -18,7 +18,8 @@
                     <div class="form-group col-md-6"><label>Start Date <span class="text-danger">*</span></label><input type="date" name="start_date" class="form-control" required></div>
                     <div class="form-group col-md-6"><label>End Date <span class="text-danger">*</span></label><input type="date" name="end_date" class="form-control" required></div>
                 </div>
-                <div class="form-group mb-0"><label>Description</label><textarea name="description" class="form-control" rows="3"></textarea></div>
+                <div class="form-group"><label>Description</label><textarea name="description" class="form-control" rows="3"></textarea></div>
+                @include('school.exams._class_scope')
             </div>
             <div class="tpl-card-foot"><button type="submit" class="btn tpl-btn-primary"><i class="fas fa-save mr-1"></i> Save Exam</button></div>
         </form>

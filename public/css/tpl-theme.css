@@ -115,6 +115,18 @@
 .tpl-btn-wa i { margin-right: 3px; }
 .tpl-btn-wa:hover:not(.disabled) { background: #d7f7e8; border-color: var(--tpl-green-2); color: var(--tpl-green) !important; }
 .tpl-btn-wa.disabled { opacity: .5; cursor: not-allowed; pointer-events: none; }
+/* Solid accent (green token) — a secondary CTA distinct from the primary gradient. */
+.tpl-btn-accent {
+    background: var(--tpl-green);
+    color: #fff !important;
+    border: none;
+    font-weight: 600;
+    border-radius: var(--tpl-radius-sm);
+    padding: 8px 16px;
+    transition: filter .15s ease, box-shadow .15s ease;
+}
+.tpl-btn-accent:hover:not(:disabled) { filter: brightness(1.06); box-shadow: 0 4px 14px rgba(0,0,0,.12); }
+.tpl-btn-accent:disabled { opacity: .7; }
 
 /* ── Cards (calm hover: shadow + border only) ── */
 .tpl-card {
@@ -477,6 +489,82 @@
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
     gap: 14px;
 }
+
+/* ── Design/template preview cards ──
+   The shelf card used by the Templates library and the ID Cards → Card Designs
+   page: a large preview box (saved thumbnail, or the design's own markup in a
+   lazy iframe) over a footer of name + chip + icon-only actions.
+   Lived only in certificates/templates/index.blade.php until a second page
+   needed it; identical rules still shipped there are harmless overrides. */
+.tpl-manage-card {
+    background: #fff;
+    border: 1px solid var(--tpl-border);
+    border-radius: 10px;
+    overflow: hidden;
+    transition: box-shadow .18s ease, border-color .18s ease;
+}
+.tpl-manage-card:hover { border-color: var(--tpl-primary-border); box-shadow: 0 6px 20px rgba(17, 24, 39, .08); }
+
+.tpl-preview-box {
+    height: 280px;
+    overflow: hidden;
+    background: #f9fafb;
+    position: relative;
+}
+.tpl-preview-box .lazy-iframe { width: 100%; height: 100%; border: none; pointer-events: none; }
+
+.tpl-designer-badge {
+    position: absolute;
+    top: 8px; right: 8px; z-index: 2;
+    width: 24px; height: 24px;
+    border-radius: 999px;
+    background: var(--tpl-primary-soft);
+    color: var(--tpl-primary);
+    font-size: 11px;
+    display: flex; align-items: center; justify-content: center;
+}
+
+.hover-zoom-icon {
+    position: absolute; inset: 0; z-index: 3;
+    display: flex; align-items: center; justify-content: center;
+    opacity: 0;
+    transition: opacity .18s ease;
+    pointer-events: none;
+    background: rgba(17, 24, 39, .18);
+}
+.hover-zoom-icon i { font-size: 2rem; color: #fff; filter: drop-shadow(0 2px 4px rgba(0,0,0,.5)); }
+.tpl-manage-card:hover .hover-zoom-icon { opacity: 1; }
+
+.thumbnail-inherited-badge {
+    position: absolute; bottom: 8px; left: 8px; z-index: 1;
+    font-size: .65rem;
+    background: rgba(17, 24, 39, .65);
+    color: #fff;
+}
+
+.tpl-card-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 12px;
+    border-top: 1px solid #f3f4f6;
+    background: #fff;
+}
+.tpl-card-name { font-size: .87rem; font-weight: 600; color: var(--tpl-text); }
+.tpl-card-meta { font-size: .72rem; color: var(--tpl-text-3); }
+.tpl-card-actions { display: flex; gap: 2px; flex-shrink: 0; }
+
+.tpl-type-chip {
+    display: inline-block;
+    font-size: .68rem;
+    border-radius: 999px;
+    padding: 1px 8px;
+    margin-top: 2px;
+}
+.tpl-type-chip.is-student { background: #ecfdf5; color: #047857; }
+.tpl-type-chip.is-staff { background: #eff6ff; color: #1d4ed8; }
+.tpl-type-chip.is-muted { background: #f3f4f6; color: #6b7280; }
 
 /* ── Mobile polish ── */
 @media (max-width: 575.98px) {

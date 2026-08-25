@@ -72,6 +72,9 @@
     </div>
     <div>
         @if(in_array(($activeTab ?? ''), ['dashboard', 'students']))
+            @can('students.face_search')
+            <a href="{{ route('school.students.face-search.index') }}" class="btn btn-outline-secondary mr-2"><i class="fas fa-camera-retro mr-1"></i> <span class="d-none d-md-inline">Search by Photo</span></a>
+            @endcan
             @can('student.manage')
             <a href="{{ route('school.students.create') }}" class="btn btn-st-primary"><i class="fas fa-user-plus mr-1"></i> <span class="d-none d-md-inline">Add Student</span></a>
             @endcan
@@ -98,6 +101,11 @@
         <i class="fas fa-list-alt mr-1"></i> Student List
     </a>
     @endcan
+    @can('students.face_search')
+    <a href="{{ route('school.students.face-search.index') }}" class="st-tab {{ ($activeTab ?? '') == 'face-search' ? 'active' : '' }}">
+        <i class="fas fa-camera-retro mr-1"></i> Search by Photo
+    </a>
+    @endcan
     @can('student.attendance.manage')
     <a href="{{ route('school.student-attendance.index') }}" class="st-tab {{ ($activeTab ?? '') == 'attendance' ? 'active' : '' }}">
         <i class="fas fa-clipboard-check mr-1"></i> Student Attendance
@@ -119,8 +127,8 @@
     </a>
     @endcan
     @can('student.disable.manage')
-    <a href="{{ route('school.disabled-students.index') }}" class="st-tab {{ ($activeTab ?? '') == 'disabled' ? 'active' : '' }}">
-        <i class="fas fa-user-slash mr-1"></i> Disabled Students
+    <a href="{{ route('school.student-exits.index') }}" class="st-tab {{ in_array(($activeTab ?? ''), ['disabled', 'exits']) ? 'active' : '' }}">
+        <i class="fas fa-user-slash mr-1"></i> TC &amp; Exit
     </a>
     @endcan
     @can('student.manage')

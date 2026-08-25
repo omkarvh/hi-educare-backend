@@ -39,10 +39,15 @@
                 <div class="col-md-2">
                     <div class="form-group"><label>@term('section')</label><select name="section_id" id="section_id" class="form-control" required>@if($sections->isNotEmpty()) @foreach($sections as $section)<option value="{{ $section->id }}" {{ $selectedSectionId == $section->id ? 'selected' : '' }}>{{ $section->name }}</option>@endforeach @else<option value="">-- Select @term('class') --</option>@endif</select></div>
                 </div>
-                <div class="col-md-3">
+                <div class="col-md-2">
                     <div class="form-group"><label>@term('subject')</label><select name="subject_id" id="subject_id" class="form-control" required>@if($subjects->isNotEmpty()) <option value="">Select @term('subject')</option> @foreach($subjects as $subject)<option value="{{ $subject->id }}" {{ $selectedSubjectId == $subject->id ? 'selected' : '' }}>{{ $subject->name }} ({{ $subject->subject_code }})</option>@endforeach @else<option value="">-- Select @term('section') --</option>@endif</select></div>
                 </div>
-                <div class="col-md-3 align-self-end">
+                <div class="col-md-2">
+                    <div class="form-group">
+                        @include('school.exams.partials.enrollment_scope_filter', ['scope' => $enrollmentScope ?? 'register'])
+                    </div>
+                </div>
+                <div class="col-md-2 align-self-end">
                     <div class="form-group"><button type="submit" class="btn btn-primary btn-block">Load Students</button></div>
                 </div>
             </div>
@@ -175,7 +180,7 @@
             subjectSelect.empty().append('<option value="">-- Select @term('section') --</option>');
 
             if (classId) {
-                var url = '{{ route("school.get-sections", ["class_id" => ":class_id"]) }}'.replace(':class_id', classId);
+                var url = '{{ route("school.get-sections", ["class_id" => ":class_id", "scope" => "marks"]) }}'.replace(':class_id', classId);
                 $.getJSON(url, function(data) {
                     sectionSelect.empty().append('<option value="">-- Select @term('section') --</option>');
                     $.each(data, function(key, value) {
@@ -221,7 +226,8 @@
                     exam_id: '{{ $selectedExamId }}',
                     class_id: '{{ $selectedClassId }}',
                     section_id: '{{ $selectedSectionId }}',
-                    subject_id: '{{ $selectedSubjectId }}'
+                    subject_id: '{{ $selectedSubjectId }}',
+                    enrollment_scope: '{{ $enrollmentScope ?? 'register' }}'
                 }
             },
             columns: [{

@@ -243,13 +243,14 @@ class AssessmentMarkController extends Controller
     {
         $sessionId = $assessment->academic_session_id ?? $this->resolveSessionId();
 
-        return Student::query()
-            ->whereHas('sessions', function ($q) use ($assessment, $sessionId) {
-                $q->where('school_class_id', $assessment->school_class_id)
-                    ->when($sessionId, fn ($qq) => $qq->where('academic_session_id', $sessionId))
-                    ->when($assessment->section_id, fn ($qq) => $qq->where('section_id', $assessment->section_id));
-            })
-            ->orderByRaw('CAST(roll_no AS UNSIGNED), roll_no')
+        $enr = Student::ENROLLMENT_ALIAS;
+
+        // Mirrors the web assessment mark-entry screen.
+        return Student::onRegister($sessionId)
+            ->withoutExited()
+            ->where("{$enr}.school_class_id", $assessment->school_class_id)
+            ->when($assessment->section_id, fn ($q) => $q->where("{$enr}.section_id", $assessment->section_id))
+            ->orderByRaw('CAST(students.roll_no AS UNSIGNED), students.roll_no')
             ->get();
     }
 

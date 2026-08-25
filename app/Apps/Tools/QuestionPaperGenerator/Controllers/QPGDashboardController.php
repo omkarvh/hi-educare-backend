@@ -23,6 +23,7 @@ class QPGDashboardController extends Controller
             'total_questions'  => QpQuestion::where('school_id', $schoolId)->active()->count(),
             'total_papers'     => QpPaper::where('school_id', $schoolId)->count(),
             'generated_papers' => QpPaper::where('school_id', $schoolId)->whereNotNull('pdf_path')->count(),
+            'draft_papers'     => QpPaper::where('school_id', $schoolId)->whereNull('pdf_path')->count(),
             'recent_imports'   => QpImport::where('school_id', $schoolId)->count(),
         ];
 
@@ -32,7 +33,7 @@ class QPGDashboardController extends Controller
             ->take(5)
             ->get();
 
-        $classes = SchoolClass::orderBy('name')->get();
+        $classes = SchoolClass::orderedByLevel()->get();
         $subjects = Subject::orderBy('name')->get();
 
         return view('apps.tools.question-paper-generator.index', compact('stats', 'recentPapers', 'classes', 'subjects'));

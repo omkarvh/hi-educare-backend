@@ -32,6 +32,15 @@ class AppServiceProvider extends ServiceProvider
         // serve A's vocabulary to B — scoped gives each request/job its own memo.
         $this->app->scoped(\App\Services\TerminologyService::class);
 
+        // PDF / screenshot engine. Default is the native-PHP CDP driver (no
+        // Node.js on the server); PDF_DRIVER=browsershot rolls back to the old
+        // node + Puppeteer path. See docs/pdf-engine-chrome-php-migration-plan.md.
+        $this->app->bind(\App\Services\Pdf\PdfRenderer::class, function ($app) {
+            return config('pdf.driver') === 'browsershot'
+                ? new \App\Services\Pdf\BrowsershotDriver()
+                : new \App\Services\Pdf\ChromeDriver();
+        });
+
         // Intent Engine — zero-AI query engine singleton
         $this->app->singleton(\App\Services\IntentEngine\IntentEngineService::class, function ($app) {
             $engine = new \App\Services\IntentEngine\IntentEngineService(
@@ -290,13 +299,56 @@ class AppServiceProvider extends ServiceProvider
         // lock out an entire NAT'd school by hammering a single account, and one IP
         // cannot quietly spray many accounts.
         \Illuminate\Support\Facades\RateLimiter::for('auth-login', function (\Illuminate\Http\Request $request) {
-            $identifier = \Illuminate\Support\Str::lower(
-                (string) ($request->input('username') ?? $request->input('email') ?? '')
-            );
+            // Driver login posts `school_email` + `vehicle_number` (and, once the
+            // driver-identity work lands, `login_code`) — none of which are
+            // `username`/`email`. Without them the per-identifier bucket collapsed
+            // to a bare IP key, so one attacker could spray every vehicle on a
+            // school from one address inside the loose 20/min IP allowance.
+            $identifier = \Illuminate\Support\Str::lower(trim(implode('|', array_filter([
+                (string) $request->input('username', ''),
+                (string) $request->input('email', ''),
+                (string) $request->input('login_code', ''),
+                (string) $request->input('school_email', ''),
+                (string) $request->input('vehicle_number', ''),
+            ]))));
 
             return [
                 \Illuminate\Cache\RateLimiting\Limit::perMinute(5)->by($identifier . '|' . $request->ip()),
                 \Illuminate\Cache\RateLimiting\Limit::perMinute(20)->by($request->ip()),
+            ];
+        });
+
+        // Driver-app control endpoints (trip start/stop). These carry a bearer-style
+        // `api_token` in the BODY rather than a header, so they sat outside every
+        // limiter we had: an unauthenticated caller could hammer them for free.
+        //
+        // Keyed on the token (hashed — tokens must not land in cache keys in the
+        // clear) with an IP backstop, because an attacker can randomise the token
+        // field and would otherwise get a fresh bucket on every request.
+        \Illuminate\Support\Facades\RateLimiter::for('driver-control', function (\Illuminate\Http\Request $request) {
+            $token = sha1((string) $request->input('api_token', ''));
+
+            return [
+                \Illuminate\Cache\RateLimiting\Limit::perMinute(20)->by('drv-ctl:' . $token),
+                \Illuminate\Cache\RateLimiting\Limit::perMinute(120)->by('drv-ctl-ip:' . $request->ip()),
+            ];
+        });
+
+        // Driver-app GPS ingestion. Far higher ceiling than the control endpoints:
+        // the app pings roughly every 10s while the bus is moving, and flushing a
+        // queued offline burst sends several pings back-to-back.
+        //
+        // The per-IP backstop is deliberately generous (600/min ≈ 100 buses at one
+        // ping per 10s). Drivers are on mobile data and carrier-grade NAT routinely
+        // puts a whole fleet behind one public IP — a tight IP cap would silently
+        // stop tracking real buses, which is a worse outcome than the abuse it
+        // prevents.
+        \Illuminate\Support\Facades\RateLimiter::for('driver-ping', function (\Illuminate\Http\Request $request) {
+            $token = sha1((string) $request->input('api_token', ''));
+
+            return [
+                \Illuminate\Cache\RateLimiting\Limit::perMinute(120)->by('drv-ping:' . $token),
+                \Illuminate\Cache\RateLimiting\Limit::perMinute(600)->by('drv-ping-ip:' . $request->ip()),
             ];
         });
 
@@ -415,16 +467,18 @@ class AppServiceProvider extends ServiceProvider
             \Spatie\Health\Checks\Checks\ScheduleCheck::new()
                 ->heartbeatMaxAgeInMinutes(10),
             new \App\Checks\PhpExtensionsCheck(),
+            // Real browser render through the same pipeline receipts/marksheets/
+            // ID cards use. Registered in every environment, not just production:
+            // every caller falls back to DomPDF silently, so a broken engine is
+            // invisible without this — and it is just as worth catching on a
+            // staging box as on a live one.
+            new \App\Checks\PdfEngineCheck(),
         ];
 
         // Only meaningful on live servers; on local dev these would always fail.
         if (app()->isProduction()) {
             $checks[] = \Spatie\Health\Checks\Checks\DebugModeCheck::new();
             $checks[] = \Spatie\Health\Checks\Checks\EnvironmentCheck::new();
-            // Real Chromium render through the same pipeline receipts/marksheets
-            // use — catches "works in queue worker but not in php-fpm" breakage
-            // that the DomPDF fallback otherwise hides.
-            $checks[] = new \App\Checks\BrowsershotCheck();
         }
 
         \Spatie\Health\Facades\Health::checks($checks);

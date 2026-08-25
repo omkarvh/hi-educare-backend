@@ -89,8 +89,14 @@
                                     @endif
                                 </div>
                             @endforeach
-                            <p class="text-muted mt-2" style="font-size:.82rem">Please submit any pending documents to the school office.</p>
+                            <p class="text-muted mt-2" style="font-size:.82rem">You can upload pending documents yourself on the application page below.</p>
                         @endif
+
+                        @unless($enquiry->converted_student_id)
+                            <a href="{{ route('public.admission.complete', $school->slug) }}" class="btn btn-primary btn-block mt-4" style="background:#4f46e5;border:none">
+                                <i class="fas fa-clipboard-list mr-1"></i> Complete your application &amp; upload documents
+                            </a>
+                        @endunless
 
                         <a href="{{ route('public.admission.status', $school->slug) }}" class="btn btn-outline-secondary btn-block mt-4">Check another application</a>
                     @endif

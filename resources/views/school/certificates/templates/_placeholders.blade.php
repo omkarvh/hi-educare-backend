@@ -93,6 +93,57 @@
                 </div>
             </div>
 
+            <div class="placeholder-group mb-2" data-group="exit">
+                <strong class="text-danger"><i class="fas fa-sign-out-alt fa-fw mr-1"></i>Transfer / Leaving Certificate</strong>
+                <div class="mt-1">
+                    <kbd data-desc="TC number recorded against the exit">​[tc_number]</kbd>
+                    <kbd data-desc="Date the certificate was issued">​[tc_issue_date]</kbd>
+                    <kbd data-desc="Last day on roll">​[leaving_date]</kbd>
+                    <kbd data-desc="Last day on roll, spelled out">​[leaving_date_words]</kbd>
+                    <kbd data-desc="Reason recorded for leaving">​[reason_for_leaving]</kbd>
+                    <kbd data-desc="Transfer Out / Withdrawn / Passed Out / Struck Off">​[exit_type_label]</kbd>
+                    <kbd data-desc="{{ term('class') }} they left from">​[last_class]</kbd>
+                    <kbd data-desc="Session they left in">​[last_session]</kbd>
+                </div>
+                <p class="small text-muted mb-0 mt-1">
+                    These fill in once the exit is recorded under <strong>Student Information &rarr; TC &amp; Exit</strong>.
+                    They are optional — if you prefer typing the number on the certificate itself,
+                    keep using <kbd>[input:TC_Number]</kbd> and nothing changes.
+                </p>
+            </div>
+
+            <div class="placeholder-group mb-2" data-group="admit_card">
+                <strong class="text-success"><i class="fas fa-id-card-alt fa-fw mr-1"></i>Admit Card / Hall Ticket</strong>
+                <div class="mt-1">
+                    <kbd data-desc="Exam name">​[exam_name]</kbd>
+                    <kbd data-desc="Exam name in capitals">​[exam_name_upper]</kbd>
+                    <kbd data-desc="Academic session of the exam">​[exam_session]</kbd>
+                    <kbd data-desc="First exam date">​[exam_start_date]</kbd>
+                    <kbd data-desc="Last exam date">​[exam_end_date]</kbd>
+                    <kbd data-desc="Number of {{ terms('subject', lower: true) }} scheduled">​[exam_subject_count]</kbd>
+                    <kbd data-desc="Hall ticket number (prefix + roll number)">​[hall_ticket_no]</kbd>
+                    <kbd data-desc="Exam centre from Admit Card Settings">​[exam_centre]</kbd>
+                    <kbd data-desc="Reporting time from Admit Card Settings">​[reporting_time]</kbd>
+                    <kbd data-desc="Whoever signs the card: Controller of Exams, else Principal">​[signatory_name]</kbd>
+                    <kbd data-desc="Instructions as a numbered list (falls back to the standard five)">​[instructions]</kbd>
+                    <kbd data-desc="Instructions exactly as typed, unformatted">​[instructions_raw]</kbd>
+                    <kbd data-desc="Complete exam timetable table — date, code, {{ term('subject', lower: true) }}, time, room">​[exam_schedule_table]</kbd>
+                    <kbd data-desc="Verification QR — scanning it opens a signed page confirming the card is genuine">​[admit_card_qr]</kbd>
+                    <kbd data-desc="The verification URL itself, if you would rather print it as text">​[admit_card_verify_url]</kbd>
+                </div>
+                <p class="small text-muted mt-1 mb-0">
+                    Want your own timetable markup? Wrap one row in
+                    <code>&lt;!-- LOOP:SCHEDULE --&gt;</code> … <code>&lt;!-- ENDLOOP --&gt;</code> and use
+                    <kbd>[schedule.date]</kbd> <kbd>[schedule.day]</kbd> <kbd>[schedule.subject]</kbd>
+                    <kbd>[schedule.code]</kbd> <kbd>[schedule.time]</kbd> <kbd>[schedule.start_time]</kbd>
+                    <kbd>[schedule.end_time]</kbd> <kbd>[schedule.room]</kbd> inside it.<br>
+                    Hide a region when a setting is off with
+                    <code>&lt;!-- IF:show_photo --&gt;</code> … <code>&lt;!-- ELSE --&gt;</code> … <code>&lt;!-- ENDIF --&gt;</code>
+                    (also <code>show_signature</code>, <code>has_photo</code>, <code>has_logo</code>,
+                    <code>exam_centre</code>, <code>reporting_time</code>, <code>has_schedule</code>).
+                </p>
+            </div>
+
             <div class="placeholder-group mb-2" data-group="visual">
                 <strong class="text-purple"><i class="fas fa-table fa-fw mr-1"></i>Visual Components</strong>
                 <div class="mt-1">

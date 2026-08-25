@@ -70,6 +70,7 @@ class ReportDashboardController extends Controller
                 ['route' => 'school.reports.student-info.attendance-percentage-report', 'icon' => 'fas fa-chart-pie', 'text' => 'Attendance Percentage', 'desc' => 'Monthly attendance percentage per student.', 'can' => 'reports.view.student', 'color' => 'bg-gradient-info'],
                 ['route' => 'school.reports.student-info.admission_report', 'icon' => 'fas fa-user-plus', 'text' => 'Admission Report', 'desc' => 'Track new student enrollments over any period.', 'can' => 'reports.view.student', 'color' => 'bg-gradient-info'],
                 ['route' => 'school.reports.student-info.total-strength-report', 'icon' => 'fas fa-chart-bar', 'text' => 'Total Strength Report', 'desc' => 'Live class-wise snapshot of boys, girls, and categories.', 'can' => 'reports.view.student', 'color' => 'bg-gradient-info'],
+                ['route' => 'school.reports.student-info.age-wise-summary-report', 'icon' => 'fas fa-birthday-cake', 'text' => 'Age Wise Summary', 'desc' => 'Class-wise cross-tab of student ages split by gender, as on any date.', 'can' => 'reports.view.student', 'color' => 'bg-gradient-info'],
                 ['route' => 'school.reports.student-info.sibling-report', 'icon' => 'fas fa-user-friends', 'text' => 'Sibling Report', 'desc' => 'Identify sibling groups based on family contact details.', 'can' => 'reports.view.student', 'color' => 'bg-gradient-info'],
             ],
             'HR' => [

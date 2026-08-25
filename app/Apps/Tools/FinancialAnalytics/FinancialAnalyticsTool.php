@@ -38,9 +38,10 @@ class FinancialAnalyticsTool extends BaseTool
         return ['school_admin', 'accountant'];
     }
 
+    /** Must be a key from config/apps.php — anything else falls out of every gallery filter. */
     public function category(): string
     {
-        return 'data_analytics';
+        return 'analytics';
     }
 
     public function version(): string

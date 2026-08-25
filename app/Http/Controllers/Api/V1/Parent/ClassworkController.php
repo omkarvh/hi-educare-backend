@@ -81,7 +81,13 @@ class ClassworkController extends Controller
             $attachmentsUrl = [];
             if (is_array($cw->attachments)) {
                 foreach ($cw->attachments as $path) {
-                    $attachmentsUrl[] = url('storage/' . $path);
+                    // Resolve through the Media seam, not a hardcoded /storage/
+                    // URL: keeps public files working AND emits a signed link if
+                    // classwork attachments are ever moved to a private prefix.
+                    $url = \App\Support\Media::url($path);
+                    if ($url) {
+                        $attachmentsUrl[] = $url;
+                    }
                 }
             }
 

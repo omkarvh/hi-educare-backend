@@ -476,16 +476,20 @@ class DashboardController extends Controller
     {
         $staff = $user->staff;
         $scope = \App\Support\DashboardScope::resolve();
-        $sectionIds = $staff->sections->pluck('id');
+        // `$staff->sections` is the section_subject_staff pivot only, so a class
+        // coordinator or section in-charge with no subject row read "0 students
+        // assigned" on their own dashboard.
+        $sectionIds = $staff->getRelatedSectionIds();
 
         $viewData['stats'] = [
             // Section ids outlive the year they were created in, so an
             // unfiltered whereHas counted every cohort that ever sat in these
             // sections. Always scope to the effective session.
-            'total_students' => ['value' => Student::whereHas('sessions', function ($q) use ($sectionIds, $scope) {
-                $q->whereIn('section_id', $sectionIds)
-                    ->when($scope->sessionId(), fn ($s) => $s->where('academic_session_id', $scope->sessionId()));
-            })->count(), 'desc' => 'Students Assigned'],
+            'total_students' => ['value' => Student::whereOnRoster($scope->sessionId())
+                ->whereHas('sessions', function ($q) use ($sectionIds, $scope) {
+                    $q->whereIn('section_id', $sectionIds)
+                        ->when($scope->sessionId(), fn ($s) => $s->where('academic_session_id', $scope->sessionId()));
+                })->count(), 'desc' => 'Students Assigned'],
             'pending_homework' => ['value' => Homework::where('staff_id', $staff->id)
                 ->where('due_date', '>=', $scope->anchor())
                 ->when($scope->isScoped(), fn ($q) => $q->whereBetween('due_date', [$scope->start, $scope->end]))

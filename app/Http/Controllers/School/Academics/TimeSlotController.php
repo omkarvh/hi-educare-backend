@@ -3,50 +3,22 @@
 namespace App\Http\Controllers\School\Academics;
 
 use App\Http\Controllers\Controller;
+use App\Models\PeriodSet;
 use App\Models\TimeSlot;
 use Illuminate\Http\Request;
-use Yajra\DataTables\Facades\DataTables;
 use Carbon\Carbon;
 
+/**
+ * Period (time slot) CRUD. Every period belongs to a {@see PeriodSet} (a shift);
+ * the periods are created, edited and reordered inline on the Period Sets manager
+ * ({@see PeriodSetController::index()}), which is where all actions redirect back to.
+ */
 class TimeSlotController extends Controller
 {
+    /** The old standalone period list is superseded by the Period Sets manager. */
     public function index(Request $request)
     {
-        if ($request->ajax()) {
-            $query = TimeSlot::query();
-
-            return DataTables::of($query)
-                ->addIndexColumn()
-                ->editColumn('start_time', function ($row) {
-                    return Carbon::parse($row->start_time)->format('h:i A');
-                })
-                ->editColumn('end_time', function ($row) {
-                    return Carbon::parse($row->end_time)->format('h:i A');
-                })
-                ->addColumn('type_label', function ($row) {
-                    return $row->type === 'break'
-                        ? '<span class="badge badge-warning">Break</span>'
-                        : '<span class="badge badge-info">Teaching</span>';
-                })
-                ->addColumn('actions', function ($row) {
-                    $btn = '<a href="' . route('school.time-slots.edit', $row->id) . '" class="btn btn-xs btn-info mr-1">Edit</a>';
-                    $btn .= '<form action="' . route('school.time-slots.destroy', $row->id) . '" method="POST" class="d-inline">
-                                ' . csrf_field() . '
-                                ' . method_field('DELETE') . '
-                                <button type="submit" class="btn btn-xs btn-danger" onclick="return confirm(\'Are you sure?\')">Delete</button>
-                            </form>';
-                    return $btn;
-                })
-                ->rawColumns(['actions', 'type_label'])
-                ->make(true);
-        }
-
-        return view('school.academics.time-slots.index');
-    }
-
-    public function create()
-    {
-        return view('school.academics.time-slots.create');
+        return redirect()->route('school.period-sets.index');
     }
 
     public function store(Request $request)
@@ -60,28 +32,28 @@ class TimeSlotController extends Controller
         }
 
         $request->validate([
+            'period_set_id' => 'required|integer',
             'name' => 'required|string|max:255',
             'type' => 'nullable|in:teaching,break',
             'start_time' => 'required|date_format:H:i',
             'end_time' => 'required|date_format:H:i|after:start_time',
         ]);
 
-        $schoolId = auth()->user()->school_id;
+        // SchoolScope on PeriodSet guarantees the set is this tenant's (404 otherwise).
+        $set = PeriodSet::findOrFail($request->period_set_id);
 
         TimeSlot::create([
             'name' => $request->name,
             'type' => $request->input('type', 'teaching'),
             'start_time' => $request->start_time,
             'end_time' => $request->end_time,
+            'period_set_id' => $set->id,
             'academic_session_id' => optional(auth()->user()->school)->currentSession()?->id,
-            'sort_order' => (int) TimeSlot::where('school_id', $schoolId)->max('sort_order') + 1,
+            // Append to the end of THIS set's periods.
+            'sort_order' => (int) TimeSlot::where('period_set_id', $set->id)->max('sort_order') + 1,
         ]);
-        return redirect()->route('school.time-slots.index')->with('success', 'Time slot created successfully.');
-    }
 
-    public function edit(TimeSlot $timeSlot)
-    {
-        return view('school.academics.time-slots.edit', compact('timeSlot'));
+        return redirect()->route('school.period-sets.index')->with('success', "Period \"{$request->name}\" added.");
     }
 
     public function update(Request $request, TimeSlot $timeSlot)
@@ -106,7 +78,7 @@ class TimeSlotController extends Controller
             'start_time' => $request->start_time,
             'end_time' => $request->end_time,
         ]);
-        return redirect()->route('school.time-slots.index')->with('success', 'Time slot updated successfully.');
+        return redirect()->route('school.period-sets.index')->with('success', 'Period updated.');
     }
 
     public function destroy(TimeSlot $timeSlot)
@@ -114,11 +86,11 @@ class TimeSlotController extends Controller
         // Check for linked timetable entries
         $timetableCount = \App\Models\Timetable::where('time_slot_id', $timeSlot->id)->count();
         if ($timetableCount > 0) {
-            return redirect()->route('school.time-slots.index')
+            return redirect()->route('school.period-sets.index')
                 ->with('error', "Cannot delete \"{$timeSlot->name}\" — it is used in {$timetableCount} timetable entries. Clear those first.");
         }
 
         $timeSlot->delete();
-        return redirect()->route('school.time-slots.index')->with('success', 'Time slot deleted successfully.');
+        return redirect()->route('school.period-sets.index')->with('success', 'Period deleted.');
     }
 }

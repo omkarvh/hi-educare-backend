@@ -112,4 +112,19 @@
     <a href="{{ route('school.transport.tracking.index') }}" class="ts-tab {{ ($activeTab ?? '') == 'tracking' ? 'active' : '' }}">
         <i class="fas fa-map-marked-alt mr-1"></i> Live Tracking
     </a>
+    <a href="{{ route('school.transport.live.index') }}" class="ts-tab {{ ($activeTab ?? '') == 'live' ? 'active' : '' }}">
+        <i class="fas fa-satellite-dish mr-1"></i> Live Operations
+    </a>
+    {{-- Drivers sits behind its OWN permission, transport.drivers.manage —
+         issuing and revoking bus credentials is a different job from editing
+         routes. A transport clerk who only has transport.manage would get a 403
+         from the tab, so it is not shown to them. --}}
+    @can('transport.drivers.manage')
+    <a href="{{ route('school.transport.drivers.index') }}" class="ts-tab {{ ($activeTab ?? '') == 'drivers' ? 'active' : '' }}">
+        <i class="fas fa-id-card mr-1"></i> Drivers
+    </a>
+    @endcan
+    <a href="{{ route('school.transport.reports.boarding') }}" class="ts-tab {{ ($activeTab ?? '') == 'boarding' ? 'active' : '' }}">
+        <i class="fas fa-clipboard-list mr-1"></i> Boarding Register
+    </a>
 </div>

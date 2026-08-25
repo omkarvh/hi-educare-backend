@@ -96,7 +96,7 @@ class LiveClassController extends Controller
 
     public function create(Request $request): View
     {
-        $classes = SchoolClass::all(); // Auto-scoped via BelongsToSchool trait
+        $classes = SchoolClass::orderedByLevel()->get(); // Auto-scoped via BelongsToSchool trait
         $teachers = Staff::with('user')->get(); // Auto-scoped via BelongsToSchool trait
         $providerOptions = app(MeetingManager::class)->optionsForSchool(auth()->user()->school);
 
@@ -190,7 +190,7 @@ class LiveClassController extends Controller
 
     public function edit(LiveClass $liveClass): View
     {
-        $classes = SchoolClass::all(); // Auto-scoped via BelongsToSchool trait
+        $classes = SchoolClass::orderedByLevel()->get(); // Auto-scoped via BelongsToSchool trait
         $sections = Section::where('school_class_id', $liveClass->school_class_id)->get();
         $subjects = Subject::whereHas('schoolClasses', fn($q) => $q->where('school_class_id', $liveClass->school_class_id))->get();
         $teachers = Staff::with('user')->get(); // Auto-scoped via BelongsToSchool trait
@@ -432,7 +432,7 @@ class LiveClassController extends Controller
     public function attendance(LiveClass $liveClass): View
     {
         $currentSessionId = app(\App\Services\Academic\AcademicYearService::class)->currentId();
-        $students = Student::whereHas('sessions', function ($q) use ($liveClass, $currentSessionId) {
+        $students = Student::whereOnRoster($currentSessionId)->whereHas('sessions', function ($q) use ($liveClass, $currentSessionId) {
             $q->where('school_class_id', $liveClass->school_class_id)
               ->where('section_id', $liveClass->section_id);
             if ($currentSessionId) {
@@ -508,7 +508,7 @@ class LiveClassController extends Controller
     public function exportAttendance(LiveClass $liveClass)
     {
         $currentSessionId = app(\App\Services\Academic\AcademicYearService::class)->currentId();
-        $students = Student::whereHas('sessions', function ($q) use ($liveClass, $currentSessionId) {
+        $students = Student::whereOnRoster($currentSessionId)->whereHas('sessions', function ($q) use ($liveClass, $currentSessionId) {
             $q->where('school_class_id', $liveClass->school_class_id)
               ->where('section_id', $liveClass->section_id);
             if ($currentSessionId) {

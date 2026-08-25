@@ -19,7 +19,7 @@ class FeesCarryForwardController extends Controller
     // The index() method is correct and does not need changes.
     public function index(Request $request)
     {
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         // Only load fee groups that have EXACTLY 1 fee type mapped. Bulk entry cannot distribute amounts sensibly across multi-item groups!
         $feeGroups = FeeGroup::has('feeTypes', '=', 1)->get();
         $students = collect();
@@ -83,7 +83,7 @@ class FeesCarryForwardController extends Controller
                     // Find the summary record or prepare a new one
                     $studentFee = StudentFee::firstOrCreate(
                         ['student_id' => $studentId, 'fee_group_id' => $feeGroup->id],
-                        ['total_amount' => 0, 'paid_amount' => 0, 'discount_amount' => 0, 'due_amount' => 0, 'status' => 'unpaid']
+                        ['school_id' => $student->school_id, 'total_amount' => 0, 'paid_amount' => 0, 'discount_amount' => 0, 'due_amount' => 0, 'status' => 'unpaid']
                     );
 
                     $item = $studentFee->items()->where('fee_type_id', $feeType->id)->first();

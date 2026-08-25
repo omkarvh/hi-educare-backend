@@ -44,13 +44,13 @@ class ClassFeesDueController extends Controller
 
         if ($this->seesWholeSchool($user)) {
             $classes = SchoolClass::with(['sections:id,school_class_id,name'])
-                ->orderBy('name')->get();
+                ->orderedByLevel()->get();
         } else {
             $sectionIds = $this->allottedSectionIds($user);
             $classIds = Section::whereIn('id', $sectionIds)->pluck('school_class_id')->unique();
             $classes = SchoolClass::whereIn('id', $classIds)
                 ->with(['sections' => fn ($q) => $q->whereIn('id', $sectionIds)])
-                ->orderBy('name')->get();
+                ->orderedByLevel()->get();
         }
 
         return response()->json([

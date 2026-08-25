@@ -37,7 +37,7 @@ class LessonPlanApprovalController extends Controller
         }
 
         $plans = $query->orderBy('submitted_at')->paginate(20)->withQueryString();
-        $classes = SchoolClass::orderBy('id')->get();
+        $classes = SchoolClass::orderedByLevel()->get();
 
         return view('school.lesson-plans.approvals.index', compact('plans', 'classes'));
     }

@@ -36,7 +36,7 @@ class StudentBehaviorController extends Controller
 
     public function create()
     {
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         $staffs = Staff::with('user')->get();
         return view('school.student.behavior.create', compact('classes', 'staffs'));
     }

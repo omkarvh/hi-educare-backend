@@ -109,37 +109,40 @@
                 <h3 class="card-title font-weight-bold">Answer Review</h3>
             </div>
             <div class="card-body">
+                @if(!($allowReview ?? true))
+                    <p class="text-muted mb-0"><i class="fas fa-lock mr-1"></i> Answer review is turned off for this exam.</p>
+                @else
                 <div class="question-palette-results">
                     @foreach($questionAnalysis as $index => $item)
                         <a href="#q-review-{{$index}}" class="palette-btn-result {{ $item['status'] }}" title="Go to Question {{ $index + 1 }}">{{ $index + 1 }}</a>
                     @endforeach
                 </div>
-                
+
                 <div id="answer-details-container">
                     @foreach($questionAnalysis as $index => $item)
-                        @php $question = $item['question']; @endphp
-                        <div class="card answer-review-card mb-3 {{ $item['status'] == 'correct' ? 'correct' : 'incorrect' }}" id="q-review-{{$index}}">
+                        @php
+                            $st = $item['status'];
+                            $cardClass = in_array($st, ['correct', 'partial'], true) ? 'correct' : ($st === 'pending_review' ? '' : 'incorrect');
+                        @endphp
+                        <div class="card answer-review-card mb-3 {{ $cardClass }}" id="q-review-{{$index}}">
                             <div class="card-body">
-                                <p class="mb-2"><strong>Q{{ $index + 1 }}: {!! $question->question !!}</strong></p>
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <p class="mb-2"><strong>Q{{ $index + 1 }}: {!! $item['question']->question !!}</strong></p>
+                                    <span class="text-nowrap ml-2">
+                                        @if($st === 'pending_review')
+                                            <span class="badge badge-warning">Pending review</span>
+                                        @else
+                                            <span class="badge badge-{{ in_array($st, ['correct', 'partial'], true) ? 'success' : 'danger' }}">{{ $item['marks_awarded'] }}/{{ $item['marks'] }}</span>
+                                        @endif
+                                    </span>
+                                </div>
                                 <hr class="mt-2 mb-3">
-                                @foreach($question->options as $key => $option)
-                                    @php
-                                        $class = '';
-                                        if ($key == $question->correct_answer) {
-                                            $class = 'correct-answer';
-                                        } elseif ($key == $item['submitted_answer_key'] && $item['status'] == 'incorrect') {
-                                            $class = 'wrong-answer';
-                                        }
-                                    @endphp
-                                    <div class="form-check">
-                                        <input class="form-check-input" type="radio" disabled {{ $key == $item['submitted_answer_key'] ? 'checked' : '' }}>
-                                        <label class="form-check-label {{ $class }}">{{ $option }}</label>
-                                    </div>
-                                @endforeach
+                                @include('parent.online_exam._answer_review', ['review' => $item['review'], 'hideSolutions' => $hideSolutions ?? false])
                             </div>
                         </div>
                     @endforeach
                 </div>
+                @endif
             </div>
         </div>
     </div>

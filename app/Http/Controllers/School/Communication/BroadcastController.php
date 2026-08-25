@@ -48,7 +48,7 @@ class BroadcastController extends Controller
     public function create()
     {
         // SchoolClass uses BelongsToSchool trait (auto-scoped)
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         return view('school.communication.broadcast.create', compact('classes'));
     }
 

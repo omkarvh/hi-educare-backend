@@ -7,6 +7,7 @@ namespace App\Support;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Str;
 
 /**
  * Single source of truth for media storage + URL generation.
@@ -135,6 +136,44 @@ class Media
         return $name !== null
             ? $file->storeAs($folder, $name, $disk)
             : $file->store($folder, $disk);
+    }
+
+    /**
+     * Duplicate an existing stored file into $folder, returning the new path
+     * (or null if the source is missing).
+     *
+     * Used when cloning a record that owns media: sharing one path between two
+     * rows means deleting either one takes the file out from under the other,
+     * so the copy has to be real.
+     *
+     * Reads from wherever the source actually lives and writes to the disk the
+     * TARGET folder maps to, so copying a public asset into a private folder
+     * (or the reverse) lands correctly.
+     */
+    public static function copy(?string $path, string $folder): ?string
+    {
+        $path = self::normalize($path);
+
+        if ($path === null || self::isAbsolute($path)) {
+            return null;
+        }
+
+        try {
+            $sourceDisk = Storage::disk(self::existingDiskName($path));
+
+            if (!$sourceDisk->exists($path)) {
+                return null;
+            }
+
+            $extension = pathinfo($path, PATHINFO_EXTENSION);
+            $target = trim($folder, '/') . '/' . Str::random(40) . ($extension ? '.' . $extension : '');
+
+            Storage::disk(self::diskFor($folder))->put($target, $sourceDisk->get($path));
+
+            return $target;
+        } catch (\Throwable $e) {
+            return null;
+        }
     }
 
     /**

@@ -43,25 +43,42 @@ class ExamMarksController extends Controller
         $selectedClassId = $request->input('class_id');
         $selectedSectionId = $request->input('section_id');
         $selectedSubjectId = $request->input('subject_id');
+        // Show filter for the grid (full register incl. promoted, or active only).
+        $enrollmentScope = $request->input('enrollment_scope') === 'active' ? 'active' : 'register';
 
-        $classesQuery = SchoolClass::query();
+        $classesQuery = SchoolClass::orderedByLevel();
         if ($user->user_type === 'teacher' && $user->staff) {
             $classesQuery->whereIn('id', $user->staff->getAllottedClassIds());
         }
         $classes = $classesQuery->get();
 
         if ($selectedClassId) {
-            $sections = Section::where('school_class_id', $selectedClassId)->get();
+            $sectionsQuery = Section::where('school_class_id', $selectedClassId);
+            if ($user->user_type === 'teacher' && $user->staff) {
+                $sectionsQuery->whereIn('id', $user->staff->getGradableSectionIds());
+            }
+            $sections = $sectionsQuery->get();
         }
 
         if ($selectedSectionId) {
-            // Fetch subjects based on the selected section and teacher assignments
+            // Fetch subjects based on the selected section and teacher assignments.
+            // A section in-charge / class coordinator gets every subject of the
+            // section; reading the timetable alone left them with an empty
+            // dropdown whenever they had no period of their own.
             if ($user->user_type === 'teacher' && $user->staff) {
-                $teacherSubjectIds = Timetable::where('staff_id', $user->staff->id)
-                    ->where('section_id', $selectedSectionId)
-                    ->pluck('subject_id')
-                    ->unique();
-                $subjects = Subject::whereIn('id', $teacherSubjectIds)->get();
+                $subjectIds = $user->staff->getGradableSubjectIdsForSection((int) $selectedSectionId);
+
+                if ($subjectIds === null) {
+                    $subjects = Subject::whereHas('schoolClasses', function ($q) use ($selectedClassId) {
+                        $q->where('school_classes.id', $selectedClassId);
+                    })->get();
+                } else {
+                    $timetabledIds = Timetable::where('staff_id', $user->staff->id)
+                        ->where('section_id', $selectedSectionId)
+                        ->pluck('subject_id');
+
+                    $subjects = Subject::whereIn('id', $subjectIds->merge($timetabledIds)->unique())->get();
+                }
             } else {
                 // For admin/others, get subjects assigned to this class
                 $subjects = Subject::whereHas('schoolClasses', function ($q) use ($selectedClassId) {
@@ -95,6 +112,7 @@ class ExamMarksController extends Controller
             'selectedClassId',
             'selectedSectionId',
             'selectedSubjectId',
+            'enrollmentScope',
             'isLocked',
             'isSubmitted',
             'canLock',
@@ -104,13 +122,29 @@ class ExamMarksController extends Controller
 
     /**
      * Whether a teacher is allowed to touch a given distribution: they must
-     * actually teach that subject in that class (per the timetable).
+     * either supervise a section of that class (class coordinator / section
+     * in-charge) or actually teach that subject in it.
+     *
+     * The timetable alone is not enough: an appointed section in-charge is
+     * responsible for their section's marks whether or not they hold a period.
      */
     private function teacherCanAccessDistribution(\App\Models\Staff $staff, ExamMarkDistribution $dist): bool
     {
         $sectionIds = Section::where('school_class_id', $dist->school_class_id)->pluck('id');
 
-        return Timetable::where('staff_id', $staff->id)
+        if ($staff->getSupervisedSectionIds()->intersect($sectionIds)->isNotEmpty()) {
+            return true;
+        }
+
+        if (Timetable::where('staff_id', $staff->id)
+            ->where('subject_id', $dist->subject_id)
+            ->whereIn('section_id', $sectionIds)
+            ->exists()) {
+            return true;
+        }
+
+        return \Illuminate\Support\Facades\DB::table('section_subject_staff')
+            ->where('staff_id', $staff->id)
             ->where('subject_id', $dist->subject_id)
             ->whereIn('section_id', $sectionIds)
             ->exists();
@@ -146,19 +180,58 @@ class ExamMarksController extends Controller
         $readonly = $distributions->whereNotNull('locked_at')->isNotEmpty()
             || ($user->user_type === 'teacher' && $distributions->whereNotNull('submitted_at')->isNotEmpty());
 
-        $students = Student::query()
+        // The session's register MINUS anyone whose exit is recorded. Not
+        // onRoster(): with a past session pinned every pupil reads as `promoted`,
+        // and a roster query would render an empty grid just when you came to fix
+        // an old mark. withoutExited() drops only the leavers.
+        $enr = Student::ENROLLMENT_ALIAS;
+
+        // Default to the full register so a promoted class's marks can still be
+        // entered; 'active' narrows to currently-studying pupils only.
+        $activeOnly = $request->input('enrollment_scope') === 'active';
+
+        $students = Student::onRegister($currentSession->id)
+            ->withoutExited()
+            ->when($activeOnly, fn ($q) => $q->currentlyStudyingOnly())
             ->with(['examMarks' => function ($q) use ($distributions) {
                 $q->whereIn('exam_mark_distribution_id', $distributions->pluck('id'));
             }])
-            ->whereHas('sessions', function ($query) use ($classId, $sectionId, $currentSession) {
-                $query->where('school_class_id', $classId)
-                    ->where('section_id', $sectionId)
-                    ->where('academic_session_id', $currentSession->id);
+            ->where("{$enr}.school_class_id", $classId)
+            ->where("{$enr}.section_id", $sectionId);
+
+        // If this is an ELECTIVE subject, don't invite the teacher to key marks for
+        // pupils who never chose it. A pupil is kept when they either explicitly
+        // took this elective, OR have no elective choice recorded at all (so a class
+        // that never used Assign Electives still shows its whole section — unchanged).
+        $subject = \App\Models\Subject::find($subjectId);
+        if ($subject && $subject->type === 'elective') {
+            $sessionId = $currentSession->id;
+            $students->where(function ($q) use ($subjectId, $sessionId) {
+                $q->whereExists(function ($sub) use ($subjectId, $sessionId) {
+                    $sub->from('student_elective_subjects')
+                        ->whereColumn('student_elective_subjects.student_id', 'students.id')
+                        ->where('subject_id', $subjectId)
+                        ->where('academic_session_id', $sessionId);
+                })->orWhereNotExists(function ($sub) use ($sessionId) {
+                    $sub->from('student_elective_subjects')
+                        ->whereColumn('student_elective_subjects.student_id', 'students.id')
+                        ->where('academic_session_id', $sessionId);
+                });
             });
+        }
 
         $dt = datatables()->eloquent($students)
             ->addColumn('student_info', function ($student) {
-                return '<strong>' . e($student->full_name) . '</strong><br><small class="text-muted">Roll: ' . e($student->roll_no) . ' | Adm: ' . e($student->admission_no) . '</small>';
+                // Flag pupils who have been promoted / passed out of this class so a
+                // teacher never mistakes them for a current one while entering marks.
+                $badge = '';
+                if ($lbl = $student->enrollmentStatusLabel()) {
+                    $badge = ' <span class="badge badge-' . $student->enrollmentStatusBadgeColor() . '" '
+                        . 'title="' . e($lbl) . ' out of this class; marks for this session can still be entered.">'
+                        . e($lbl) . '</span>';
+                }
+                return '<strong>' . e($student->full_name) . '</strong>' . $badge
+                    . '<br><small class="text-muted">Roll: ' . e($student->roll_no) . ' | Adm: ' . e($student->admission_no) . '</small>';
             })
             ->orderColumn('student_info', 'CAST(students.roll_no AS UNSIGNED) $1');
 

@@ -119,4 +119,31 @@ class FlutterwaveGateway extends AbstractGateway
             return false;
         }
     }
+
+    /**
+     * Same server-to-server lookup as verifyPayment(), but returning the amount
+     * Flutterwave actually settled so the caller can check it against the order.
+     */
+    public function fetchPaidAmount(array $paymentData): ?float
+    {
+        $txId = $paymentData['transaction_id'] ?? $paymentData['id'] ?? null;
+        if (!$txId) {
+            return null;
+        }
+
+        try {
+            $response = Http::withToken($this->secretKey)->get($this->baseUrl . "/transactions/{$txId}/verify");
+
+            if ($response->successful() && $response->json('status') === 'success') {
+                $data = $response->json('data');
+                if (($data['status'] ?? null) === 'successful' && isset($data['amount'])) {
+                    return (float) $data['amount'];
+                }
+            }
+        } catch (\Exception $e) {
+            Log::error("Flutterwave fetchPaidAmount failed for {$txId}: " . $e->getMessage());
+        }
+
+        return null;
+    }
 }

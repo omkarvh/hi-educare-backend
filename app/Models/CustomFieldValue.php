@@ -9,6 +9,10 @@ class CustomFieldValue extends Model
 {
     use HasFactory;
 
+    /** record_type values — record_id alone is ambiguous, students and staff share the id space. */
+    public const TYPE_STUDENT = 'student';
+    public const TYPE_STAFF = 'staff';
+
     /**
      * The attributes that are mass assignable.
      *
@@ -16,7 +20,8 @@ class CustomFieldValue extends Model
      */
     protected $fillable = [
         'custom_field_id',
-        'record_id', // This is the student_id or staff_id
+        'record_type', // 'student' | 'staff' — which table record_id points at
+        'record_id',   // This is the student_id or staff_id
         'value',
     ];
 

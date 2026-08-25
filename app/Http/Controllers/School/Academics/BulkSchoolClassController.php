@@ -177,7 +177,7 @@ class BulkSchoolClassController extends Controller
     public function exportClasses()
     {
         // Eager load the coordinator and user to avoid N+1 queries during export
-        $classes = SchoolClass::with('coordinator.user')->orderBy('id', 'asc')->get();
+        $classes = SchoolClass::with('coordinator.user')->orderedByLevel()->get();
 
         $headers = [
             'Content-type' => 'text/csv',

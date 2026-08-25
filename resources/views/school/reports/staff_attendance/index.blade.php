@@ -20,6 +20,7 @@
                     <label for="report_type">Report Type</label>
                     <select name="report_type" id="report_type" class="form-control">
                         <option value="monthly_register" {{ $reportType == 'monthly_register' ? 'selected' : '' }}>Monthly Register</option>
+                        <option value="monthly_detailed" {{ $reportType == 'monthly_detailed' ? 'selected' : '' }}>Monthly Detailed (punch times)</option>
                         <option value="daily_report" {{ $reportType == 'daily_report' ? 'selected' : '' }}>Daily Report</option>
                     </select>
                 </div>
@@ -67,6 +68,8 @@
 @if(request()->has('filter') && isset($reportData))
     @if($reportType === 'monthly_register')
         @include('school.reports.partials.staff_attendance_register', ['reportData' => $reportData])
+    @elseif($reportType === 'monthly_detailed')
+        @include('school.reports.partials.staff_attendance_monthly_detailed', ['reportData' => $reportData])
     @elseif($reportType === 'daily_report')
         @include('school.reports.partials.staff_attendance_daily', ['reportData' => $reportData])
     @endif
@@ -80,7 +83,7 @@ $(document).ready(function() {
     function toggleDateFilters() {
         const selectedType = reportTypeSelector.val();
         $('#monthly_filters, #daily_filter').hide();
-        if (selectedType === 'monthly_register') $('#monthly_filters').show();
+        if (selectedType === 'monthly_register' || selectedType === 'monthly_detailed') $('#monthly_filters').show();
         else if (selectedType === 'daily_report') $('#daily_filter').show();
     }
     toggleDateFilters();

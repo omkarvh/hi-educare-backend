@@ -77,12 +77,24 @@ class LiveClassController extends Controller
         $school = $request->user()->school;
         $classId = $request->query('school_class_id');
 
+        // Without this the form offered every class and section in the school to
+        // any teacher — and store() never checked, so a live class could be
+        // scheduled into someone else's section. `manage_all` still sees all.
+        $classesQuery = SchoolClass::orderedByLevel();
+        $sectionsQuery = $classId
+            ? Section::where('school_class_id', $classId)->orderBy('name')
+            : null;
+
+        $staff = $this->scopedStaff($request);
+        if ($staff) {
+            $classesQuery->whereIn('id', $staff->getRelatedClassIds());
+            $sectionsQuery?->whereIn('id', $staff->getRelatedSectionIds());
+        }
+
         return response()->json([
             'data' => [
-                'classes' => SchoolClass::orderBy('name')->get(['id', 'name']),
-                'sections' => $classId
-                    ? Section::where('school_class_id', $classId)->orderBy('name')->get(['id', 'name'])
-                    : [],
+                'classes' => $classesQuery->get(['id', 'name']),
+                'sections' => $sectionsQuery ? $sectionsQuery->get(['id', 'name']) : [],
                 'subjects' => $classId
                     ? Subject::whereHas('schoolClasses', fn($q) => $q->where('school_class_id', $classId))
                         ->orderBy('name')->get(['id', 'name'])
@@ -122,6 +134,16 @@ class LiveClassController extends Controller
                 return response()->json(['message' => 'No staff profile is linked to your account.'], 422);
             }
             $validated['staff_id'] = $staff->id;
+        }
+
+        // The form only offers the teacher's own sections; enforce it here too so
+        // a hand-crafted request cannot schedule into another teacher's section.
+        if ($scoped = $this->scopedStaff($request)) {
+            if (!$scoped->getRelatedSectionIds()->contains((int) $validated['section_id'])) {
+                return response()->json([
+                    'message' => 'You can only schedule live classes for your own sections.',
+                ], 403);
+            }
         }
 
         $validated['school_id'] = $school->id;
@@ -319,6 +341,21 @@ class LiveClassController extends Controller
     private function canManageAll($user): bool
     {
         return $user->can('live_class.manage_all') || $user->can('study.live_class.manage');
+    }
+
+    /**
+     * The staff record whose class/section scope should constrain this request,
+     * or null when the user may act school-wide.
+     */
+    private function scopedStaff(Request $request): ?\App\Models\Staff
+    {
+        $user = $request->user();
+
+        if ($this->canManageAll($user) || $user->isSchoolAdmin()) {
+            return null;
+        }
+
+        return $user->staff;
     }
 
     private function authorizeOwnerOrManageAll(Request $request, LiveClass $liveClass): void

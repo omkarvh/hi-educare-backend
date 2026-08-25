@@ -108,7 +108,7 @@ class OsmDashboardController extends Controller
             $topEvaluators = $this->topEvaluators($sessionId);
             $attention = $this->needsAttention($today, $sessionId);
 
-            $classes = \App\Models\SchoolClass::orderBy('name')->get(['id', 'name']);
+            $classes = \App\Models\SchoolClass::orderedByLevel()->get(['id', 'name']);
             $recentSessions = $this->recentSessions($request, $sessionId);
         } catch (\Throwable $e) {
             report($e);

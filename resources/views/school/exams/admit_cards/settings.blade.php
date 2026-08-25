@@ -12,6 +12,22 @@
 @stop
 
 @section('content')
+
+{{-- No flash region existed here either, so "Admit card settings saved" and the
+     preview's "add a schedule first" both redirected to a page that said nothing. --}}
+@if(session('error'))
+    <div class="alert alert-danger alert-dismissible">
+        <button type="button" class="close" data-dismiss="alert">&times;</button>
+        <i class="fas fa-exclamation-circle mr-2"></i>{{ session('error') }}
+    </div>
+@endif
+@if(session('success'))
+    <div class="alert alert-success alert-dismissible">
+        <button type="button" class="close" data-dismiss="alert">&times;</button>
+        <i class="fas fa-check-circle mr-2"></i>{{ session('success') }}
+    </div>
+@endif
+
 <form method="POST" action="{{ route('school.exams.admit-card-settings.update', $exam) }}" class="tpl-form">
     @csrf
     @method('PUT')
@@ -76,6 +92,53 @@
         </div>
 
         <div class="col-lg-5">
+            {{-- DESIGN --}}
+            <div class="tpl-card no-hover mb-3">
+                <div class="tpl-card-head"><h5 class="tpl-card-title"><i class="fas fa-paint-brush" style="color:var(--tpl-violet);"></i> Admit Card Design</h5></div>
+                <div class="tpl-card-body">
+                    <div class="form-group mb-2">
+                        <label for="template_id">Design used for this exam</label>
+                        <select class="form-control" id="template_id" name="template_id">
+                            <option value="">Use the school default{{ $defaultTemplate ? ' — ' . $defaultTemplate->name : '' }}</option>
+                            @foreach($templates as $template)
+                                <option value="{{ $template->id }}" {{ optional($setting)->template_id == $template->id ? 'selected' : '' }}>
+                                    {{ $template->name }}
+                                </option>
+                            @endforeach
+                        </select>
+                        <small class="text-muted">
+                            The layout, logo placement and wording all come from the design. The fields below fill it in.
+                        </small>
+                    </div>
+
+                    <div class="custom-control custom-checkbox mb-3">
+                        <input type="checkbox" class="custom-control-input" id="set_as_school_default" name="set_as_school_default" value="1">
+                        <label class="custom-control-label" for="set_as_school_default">
+                            Also make this the school default
+                            <small class="d-block text-muted">Every other exam that hasn't chosen its own design will use it.</small>
+                        </label>
+                    </div>
+
+                    <div class="d-flex flex-wrap" style="gap:.5rem;">
+                        {{-- Previews whatever is selected right now, saved or not. --}}
+                        <a href="{{ route('school.exams.admit-card-settings.preview', $exam) }}"
+                           id="preview-design-link" class="btn btn-sm tpl-btn-ghost" target="_blank">
+                            <i class="fas fa-eye mr-1"></i> Preview
+                        </a>
+                        @if($editableTemplate)
+                            <a href="{{ route('school.certificate-templates.edit', $editableTemplate->id) }}"
+                               class="btn btn-sm tpl-btn-ghost" target="_blank">
+                                <i class="fas fa-edit mr-1"></i> Edit this design
+                            </a>
+                        @endif
+                        <a href="{{ route('school.certificate-templates.create', ['category' => 'admit_card']) }}"
+                           class="btn btn-sm tpl-btn-ghost" target="_blank">
+                            <i class="fas fa-plus mr-1"></i> Create a new design
+                        </a>
+                    </div>
+                </div>
+            </div>
+
             {{-- PRINT CONTENT --}}
             <div class="tpl-card no-hover mb-3">
                 <div class="tpl-card-head"><h5 class="tpl-card-title"><i class="fas fa-id-card" style="color:var(--tpl-blue);"></i> Admit Card Content</h5></div>
@@ -133,4 +196,25 @@
         <button type="submit" class="btn tpl-btn-primary"><i class="fas fa-save"></i> Save Settings</button>
     </div>
 </form>
+@stop
+
+@section('js')
+<script>
+    // Keep Preview pointed at whatever design is selected right now, so you can
+    // compare two designs without saving one first.
+    (function () {
+        var select = document.getElementById('template_id');
+        var link = document.getElementById('preview-design-link');
+        if (!select || !link) return;
+
+        var base = link.getAttribute('href');
+
+        function syncPreviewLink() {
+            link.setAttribute('href', select.value ? base + '?template_id=' + encodeURIComponent(select.value) : base);
+        }
+
+        select.addEventListener('change', syncPreviewLink);
+        syncPreviewLink();
+    })();
+</script>
 @stop

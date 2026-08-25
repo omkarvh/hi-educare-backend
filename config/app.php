@@ -134,7 +134,7 @@ return [
     | release and is displayed on the server status page for reference.
     |
     */
-    'version' => '3.5.0-beta',
+    'version' => '3.6.0-beta',
 
     /*
     |--------------------------------------------------------------------------

@@ -59,6 +59,12 @@ Route::post('schools/{school}/branding', [SchoolController::class, 'updateBrandi
 Route::middleware(['root_admin', 'demo_block:write'])->group(function () {
     Route::get('schools/{school}/backups', [SchoolController::class, 'backups'])->name('schools.backups');
     Route::post('schools/{school}/restore-backup', [SchoolController::class, 'restoreBackup'])->name('schools.restore-backup');
+
+    // Off-site recovery: list the school's R2/B2 backups (GET) and pull one down into
+    // the local folder (POST) so the existing restore above can use it. Pull APPENDS —
+    // it never deletes existing local backups. demo_block:write blocks the POST in demo.
+    Route::get('schools/{school}/offsite-backups', [SchoolController::class, 'offsiteBackups'])->name('schools.offsite-backups');
+    Route::post('schools/{school}/pull-offsite', [SchoolController::class, 'pullOffsite'])->name('schools.pull-offsite');
 });
 
 // Per-School Data Explorer (read-only — root admin only)
@@ -630,5 +636,25 @@ Route::middleware(['root_admin', 'demo_block:write'])->prefix('face-vectors')->n
     Route::delete('/destroy', [FaceVectorController::class, 'destroy'])->name('destroy');
     Route::get('/check-node', [FaceVectorController::class, 'checkNode'])->name('check-node');
     Route::post('/run-cron', [FaceVectorController::class, 'runCron'])->name('run-cron');
+});
+
+// =========================================================================
+// NSFW / CONTENT SAFETY  (Phase 1 — platform-wide)
+// =========================================================================
+use App\Http\Controllers\SuperAdmin\NsfwController;
+
+// GET browsing is fine in demo; toggling, sweeping, scanning, quarantine
+// review and deletes are state changes → demo_block:write.
+Route::middleware(['root_admin', 'demo_block:write'])->prefix('nsfw')->name('nsfw.')->group(function () {
+    Route::get('/', [NsfwController::class, 'index'])->name('index');
+    Route::post('/toggle', [NsfwController::class, 'toggle'])->name('toggle');
+    Route::post('/sweep', [NsfwController::class, 'sweep'])->name('sweep');
+    Route::post('/server-scan', [NsfwController::class, 'serverScan'])->name('server-scan');
+    Route::get('/pending', [NsfwController::class, 'pending'])->name('pending');
+    Route::post('/verdict', [NsfwController::class, 'verdict'])->name('verdict');
+    Route::post('/verdict-error', [NsfwController::class, 'verdictError'])->name('verdict-error');
+    Route::get('/image/{scan}', [NsfwController::class, 'image'])->name('image');
+    Route::post('/{scan}/restore', [NsfwController::class, 'restore'])->name('restore');
+    Route::delete('/{scan}', [NsfwController::class, 'destroy'])->name('destroy');
 });
 

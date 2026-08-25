@@ -99,18 +99,25 @@
 .pw-cw .pwcw-ticker-item { margin-right: 30px; white-space: nowrap; color: var(--text-secondary); }
 
 /* Stat cards */
-.pw-cw .stats-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; }
-.pw-cw .stat-card { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: var(--radius-md); padding: 16px 18px; position: relative; overflow: hidden; transition: all 0.25s; }
+/* The KPI strip stays ONE ROW and shrinks to fit, rather than wrapping to 3+2
+   and leaving a ragged gap. minmax(0,1fr) is what allows the columns to go
+   below their content's intrinsic width; without it a long value like
+   "₹55,88,200" would force the track wider and reintroduce the overflow.
+   Padding, icon and type all scale with the viewport so five cards stay legible
+   down to tablet width. Wrapping only resumes on real phones (see the 768px
+   breakpoint), where five across would be ~65px each. */
+.pw-cw .stats-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: clamp(8px, 0.8vw, 14px); }
+.pw-cw .stat-card { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: var(--radius-md); padding: clamp(10px, 1vw, 16px) clamp(11px, 1vw, 18px); position: relative; overflow: hidden; transition: all 0.25s; }
 .pw-cw .stat-card:hover { box-shadow: var(--card-shadow-hover); transform: translateY(-2px); }
 .pw-cw .stat-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-.pw-cw .stat-icon { width: 38px; height: 38px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 16px; color: #fff; position: relative; }
+.pw-cw .stat-icon { width: clamp(28px, 2.3vw, 38px); height: clamp(28px, 2.3vw, 38px); border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: clamp(12px, 1.05vw, 16px); color: #fff; position: relative; flex-shrink: 0; }
 .pw-cw .stat-icon::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(255,255,255,0.22) 0%, transparent 50%); border-radius: inherit; }
 .pw-cw .stat-change { display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 100px; }
 .pw-cw .stat-change.up { background: var(--success-bg); color: var(--success); }
 .pw-cw .stat-change.down { background: var(--danger-bg); color: var(--danger); }
 .pw-cw .stat-card > .stat-top, .pw-cw .stat-card > .stat-value, .pw-cw .stat-card > .stat-label { position: relative; z-index: 1; }
-.pw-cw .stat-value { font-size: 24px; font-weight: 800; letter-spacing: -0.5px; color: var(--text-primary); line-height: 1.2; font-variant-numeric: tabular-nums; }
-.pw-cw .stat-label { font-size: 12px; color: var(--text-tertiary); font-weight: 500; margin-top: 2px; }
+.pw-cw .stat-value { font-size: clamp(16px, 1.45vw, 24px); font-weight: 800; letter-spacing: -0.5px; color: var(--text-primary); line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pw-cw .stat-label { font-size: clamp(9.5px, 0.72vw, 12px); color: var(--text-tertiary); font-weight: 500; margin-top: 2px; line-height: 1.35; }
 /* Sparkline: small chart in the right 55% of the card (matches feature-showcase). */
 .pw-cw .stat-sparkline { position: absolute; top: 50%; right: -5%; transform: translateY(-40%); width: 55%; height: 50px; opacity: 0.9; z-index: 0; pointer-events: none; filter: drop-shadow(0 4px 6px rgba(0,0,0,0.05)); }
 
@@ -329,9 +336,16 @@
 
 /* Responsive */
 @media (max-width: 1400px) {
-    .pw-cw .stats-row { grid-template-columns: repeat(3, 1fr); }
+    /* stats-row deliberately NOT re-columned here — it used to become 3+2,
+       which is what a 140% browser zoom (≈1370px effective) was tripping. It
+       now compresses in place; see .stats-row above. */
     .pw-cw .grid-4 { grid-template-columns: 1fr 1fr; }
     .pw-cw .mods-grid-mega { grid-template-columns: repeat(5, 1fr); }
+}
+/* The sparkline sits behind the number at 55% card width; once the cards are
+   this narrow it crowds the value, and it is decoration either way. */
+@media (max-width: 1200px) {
+    .pw-cw .stat-sparkline { display: none; }
 }
 @media (max-width: 1100px) {
     .pw-cw .grid-3 { grid-template-columns: 1fr 1fr; }
@@ -339,12 +353,17 @@
     .pw-cw .mods-grid-mega { grid-template-columns: repeat(4, 1fr); }
 }
 @media (max-width: 900px) {
-    .pw-cw .stats-row { grid-template-columns: repeat(2, 1fr); }
     .pw-cw .grid-3, .pw-cw .grid-4 { grid-template-columns: 1fr; }
     .pw-cw .mods-grid-mega { grid-template-columns: repeat(3, 1fr); }
 }
+/* Below tablet, five across would be ~65px per card — wrap rather than shrink. */
 @media (max-width: 768px) {
     .pw-cw { padding: 16px; }
+    .pw-cw .stats-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .pw-cw .stat-value { font-size: 20px; }
+    .pw-cw .stat-label { font-size: 11px; }
+}
+@media (max-width: 460px) {
     .pw-cw .stats-row { grid-template-columns: 1fr; }
 }
 
@@ -375,9 +394,11 @@
 .pw-cw .pwsa-cap-title { font-size: 12.5px; font-weight: 700; color: var(--text-primary); }
 .pw-cw .pwsa-cap-desc { font-size: 10.5px; color: var(--text-tertiary); line-height: 1.4; margin-top: 2px; }
 /* 4-column KPI variant (Branch Overview roll-up row) */
-.pw-cw .stats-row.pwsa-cols-4 { grid-template-columns: repeat(4, 1fr); }
-@media (max-width: 1400px) { .pw-cw .stats-row.pwsa-cols-4 { grid-template-columns: repeat(2, 1fr); } }
-@media (max-width: 768px) { .pw-cw .stats-row.pwsa-cols-4 { grid-template-columns: 1fr; } }
+/* Superadmin variant (4 cards). Same rule as the 5-card strip: hold the single
+   row and compress, rather than dropping to 2+2 at the first zoom step. */
+.pw-cw .stats-row.pwsa-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 768px) { .pw-cw .stats-row.pwsa-cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 460px) { .pw-cw .stats-row.pwsa-cols-4 { grid-template-columns: 1fr; } }
 
 /* ═══ .pw-sa — Platform (superadmin) variant: cool slate console shell ═══
    The school dashboard keeps the warm-cream shell; the superadmin dashboards

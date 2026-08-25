@@ -138,6 +138,8 @@ class StudentExportSource extends BaseExportSource
                 $this->col('is_rte', 'RTE', fn (Student $s) => $s->is_rte ? 'Yes' : 'No'),
                 $this->col('national_id_number', 'National ID / Aadhaar', sensitive: true),
                 $this->col('pen_number', 'PEN Number'),
+                $this->col('apaar_id', 'APAAR ID'),
+                $this->col('sr_number', 'SR Number'),
             ],
             'Contact & Address' => [
                 $this->col('student_phone', 'Student Phone'),
@@ -200,7 +202,7 @@ class StudentExportSource extends BaseExportSource
             ->map(fn ($s) => ['value' => (string) $s->id, 'label' => $s->name])
             ->all();
 
-        $classes = SchoolClass::orderBy('name')
+        $classes = SchoolClass::orderedByLevel()
             ->get(['id', 'name'])
             ->map(fn ($c) => ['value' => (string) $c->id, 'label' => $c->name])
             ->all();

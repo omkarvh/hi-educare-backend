@@ -57,7 +57,7 @@ class DashboardController extends Controller
             ->limit(5)
             ->get()
             ->map(function ($hw) use ($currentSessionId) {
-                $studentsCount = Student::whereHas('sessions', function ($q) use ($hw, $currentSessionId) {
+                $studentsCount = Student::whereOnRoster($currentSessionId)->whereHas('sessions', function ($q) use ($hw, $currentSessionId) {
                     $q->where('school_class_id', $hw->school_class_id)
                       ->where('section_id', $hw->section_id);
                     if ($currentSessionId) {
@@ -96,7 +96,7 @@ class DashboardController extends Controller
         ];
 
         // 5. Chart Data: Submission Rate by Class (last 30 days)
-        $classes = SchoolClass::where('school_id', $schoolId)->get();
+        $classes = SchoolClass::where('school_id', $schoolId)->orderedByLevel()->get();
         $classSubmissionRates = [];
         
         foreach ($classes as $class) {
@@ -110,7 +110,7 @@ class DashboardController extends Controller
             $totalActual = 0;
             
             foreach ($homeworks as $hw) {
-                $studentsCount = Student::whereHas('sessions', function ($q) use ($hw, $currentSessionId) {
+                $studentsCount = Student::whereOnRoster($currentSessionId)->whereHas('sessions', function ($q) use ($hw, $currentSessionId) {
                     $q->where('school_class_id', $hw->school_class_id)
                       ->where('section_id', $hw->section_id);
                     if ($currentSessionId) {

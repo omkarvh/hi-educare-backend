@@ -1,0 +1,378 @@
+/* ===========================================================================
+   Compliance & Governance — module component layer.
+   ---------------------------------------------------------------------------
+   Loaded ONLY on compliance pages, via resources/views/school/compliance/
+   _styles.blade.php (a @push('css') <link> tag). Replaces the old inline
+   _polish.blade.php <style> block and the per-view inline styles that had the
+   same stat tile / progress bar re-invented three different ways.
+
+   Rules:
+     - every colour comes from a --tpl-* token, so this re-themes with the panel
+       accent and survives the dashboard theme switcher. Never hardcode a hex.
+     - score/percentage tone is ONE scale everywhere: is-good / is-warn / is-bad
+       (see App\Support\ComplianceTone — keep the thresholds in sync).
+     - component classes are prefixed cmp-* and are self-contained.
+   =========================================================================== */
+
+/* ---------------------------------------------------------------------------
+   1. Page chrome — resting elevation + header spacing.
+   Base tpl only shadows cards on hover, which read as "flat" across a module
+   this dense. Scoped to .content-wrapper so it cannot escape the page.
+   --------------------------------------------------------------------------- */
+.content-wrapper .tpl-page-head {
+    margin-top: .25rem;
+    margin-bottom: 1.25rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid var(--tpl-divider);
+}
+.content-wrapper .tpl-page-head h3 { font-weight: 700; letter-spacing: -.01em; }
+
+.content-wrapper .tpl-card {
+    box-shadow: 0 1px 2px var(--tpl-shadow-1, rgba(16, 24, 40, .04)),
+                0 1px 3px var(--tpl-shadow-2, rgba(16, 24, 40, .06));
+    transition: box-shadow .16s ease, border-color .16s ease, transform .16s ease;
+}
+.content-wrapper .tpl-card.no-hover:hover {
+    box-shadow: 0 4px 12px var(--tpl-shadow-3, rgba(16, 24, 40, .08)),
+                0 2px 4px var(--tpl-shadow-2, rgba(16, 24, 40, .05));
+}
+.content-wrapper .tpl-card-head {
+    border-bottom: 1px solid var(--tpl-divider);
+    background: var(--tpl-bg-soft);
+    border-radius: var(--tpl-radius) var(--tpl-radius) 0 0;
+}
+.content-wrapper .tpl-card-title { font-weight: 600; }
+.content-wrapper .tpl-card-title i { color: var(--tpl-primary); }
+
+/* ---------------------------------------------------------------------------
+   2. Tone scale — the single source of colour for every score in the module.
+   --------------------------------------------------------------------------- */
+.cmp-tone-good { color: var(--tpl-green-2); }
+.cmp-tone-warn { color: var(--tpl-amber); }
+.cmp-tone-bad  { color: var(--tpl-red); }
+.cmp-tone-none { color: var(--tpl-text-muted); }
+
+/* ---------------------------------------------------------------------------
+   3. Stat tiles — one implementation, used by dashboard, vault and validator.
+   --------------------------------------------------------------------------- */
+.cmp-stat-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 1rem;
+}
+.cmp-stat { display: flex; align-items: center; gap: .85rem; }
+.cmp-stat .tpl-ico { width: 46px; height: 46px; font-size: 1.05rem; flex: 0 0 46px; }
+.cmp-stat-num {
+    font-size: 1.7rem;
+    font-weight: 800;
+    line-height: 1;
+    color: var(--tpl-text);
+    letter-spacing: -.02em;
+}
+.cmp-stat-lbl {
+    font-size: 11.5px;
+    color: var(--tpl-text-3);
+    text-transform: uppercase;
+    letter-spacing: .04em;
+}
+
+/* Clickable stat tile (filters a list below it). */
+a.cmp-stat-card { display: block; text-decoration: none; color: inherit; }
+a.cmp-stat-card:hover { text-decoration: none; color: inherit; transform: translateY(-1px); }
+a.cmp-stat-card.is-selected {
+    border-color: var(--tpl-primary-border);
+    box-shadow: 0 0 0 3px var(--tpl-primary-focus);
+}
+
+/* ---------------------------------------------------------------------------
+   4. Score ring (KPI donut). r=56 → circumference 351.858, set as
+   stroke-dasharray in markup; only the offset varies.
+   --------------------------------------------------------------------------- */
+.cmp-ring-wrap { position: relative; width: 128px; height: 128px; margin: .25rem auto .5rem; }
+.cmp-ring { width: 128px; height: 128px; transform: rotate(-90deg); }
+.cmp-ring-track { fill: none; stroke: var(--tpl-bg-soft); stroke-width: 10; }
+.cmp-ring-fill {
+    fill: none;
+    stroke-width: 10;
+    stroke-linecap: round;
+    transition: stroke-dashoffset .7s cubic-bezier(.22, 1, .36, 1);
+}
+.cmp-ring-fill.is-good { stroke: var(--tpl-green-2); }
+.cmp-ring-fill.is-warn { stroke: var(--tpl-amber); }
+.cmp-ring-fill.is-bad  { stroke: var(--tpl-red); }
+.cmp-ring-val {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+}
+.cmp-ring-num { font-size: 1.9rem; font-weight: 800; line-height: 1; letter-spacing: -.02em; }
+.cmp-ring-num.is-na { font-size: 1.2rem; color: var(--tpl-text-muted); }
+.cmp-ring-cap {
+    font-size: 11px;
+    color: var(--tpl-text-3);
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    margin-top: 2px;
+}
+
+/* ---------------------------------------------------------------------------
+   5. Meter — the ONE progress bar. Replaces three Bootstrap .progress variants
+   that each used different colour thresholds.
+   --------------------------------------------------------------------------- */
+.cmp-meter {
+    height: 8px;
+    border-radius: 6px;
+    background: var(--tpl-bg-soft);
+    overflow: hidden;
+}
+.cmp-meter.is-lg { height: 10px; }
+.cmp-meter.is-sm { height: 6px; }
+.cmp-meter > span {
+    display: block;
+    height: 100%;
+    border-radius: 6px;
+    background: var(--tpl-text-muted);
+    transition: width .5s cubic-bezier(.22, 1, .36, 1);
+}
+.cmp-meter.is-good > span { background: var(--tpl-green-2); }
+.cmp-meter.is-warn > span { background: var(--tpl-amber); }
+.cmp-meter.is-bad  > span { background: var(--tpl-red); }
+
+.cmp-meter-row { display: flex; align-items: center; gap: .5rem; }
+.cmp-meter-row .cmp-meter { flex: 1 1 auto; }
+.cmp-meter-val { font-size: 12px; color: var(--tpl-text-3); white-space: nowrap; }
+
+/* ---------------------------------------------------------------------------
+   6. Tinted callout (risk panel, inline warnings).
+   --------------------------------------------------------------------------- */
+.cmp-tint { border-radius: var(--tpl-radius); padding: 1rem 1.1rem; height: 100%; }
+.cmp-tint.is-high   { background: var(--tpl-red-soft);   border: 1px solid var(--tpl-red); }
+.cmp-tint.is-medium { background: var(--tpl-amber-soft); border: 1px solid var(--tpl-amber-border); }
+.cmp-tint.is-low    { background: var(--tpl-green-soft); border: 1px solid var(--tpl-green-2); }
+.cmp-tint-head { font-size: 1.35rem; font-weight: 800; margin-bottom: .5rem; }
+.cmp-tint-item { font-size: 12.5px; color: var(--tpl-text-2); margin-bottom: 2px; }
+
+/* Softer 1px borders than the raw token, without hardcoding a hex. */
+.cmp-tint.is-high   { border-color: color-mix(in srgb, var(--tpl-red) 30%, #ffffff); }
+.cmp-tint.is-medium { border-color: var(--tpl-amber-border); }
+.cmp-tint.is-low    { border-color: color-mix(in srgb, var(--tpl-green-2) 30%, #ffffff); }
+
+/* ---------------------------------------------------------------------------
+   7. KPI row — keeps the score rings and the risk tile on one aligned grid.
+   The risk tile is a variant, not a card with its own styles cancelled out.
+   --------------------------------------------------------------------------- */
+.cmp-kpi-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+    gap: 1rem;
+    margin-bottom: 1.25rem;
+}
+.cmp-kpi-row > * { min-width: 0; }
+.cmp-card-bare { border: 0; background: transparent; box-shadow: none; padding: 0; }
+.content-wrapper .tpl-card.cmp-card-bare,
+.content-wrapper .tpl-card.cmp-card-bare:hover { box-shadow: none; }
+
+/* ---------------------------------------------------------------------------
+   8. Work queue — the dashboard's "what do I do next" list.
+   --------------------------------------------------------------------------- */
+.cmp-task { display: flex; align-items: flex-start; gap: .85rem; padding: .85rem 0; border-bottom: 1px solid var(--tpl-divider); }
+.cmp-task:last-child { border-bottom: 0; }
+.cmp-task-body { flex: 1 1 auto; min-width: 0; }
+.cmp-task-title { font-weight: 600; color: var(--tpl-text); margin-bottom: 1px; }
+.cmp-task-sub { font-size: 12.5px; color: var(--tpl-text-3); }
+.cmp-task-act { flex: 0 0 auto; }
+
+/* ---------------------------------------------------------------------------
+   9. Bulk data grid — a SPREADSHEET, not a form in a table.
+   ---------------------------------------------------------------------------
+   The rule that makes it read as a grid: the CELL draws the border, never the
+   input. Borderless inputs floating in a padded table cell leave empty text
+   fields looking like blank space with no edges — you cannot tell where one
+   cell ends and the next begins. So: every td carries a gridline, the input
+   fills the cell edge to edge, and focus paints a strong inset ring on top of
+   the gridline exactly like a spreadsheet's active cell.
+   --------------------------------------------------------------------------- */
+.cmp-grid-scroll {
+    /* Cell surface as a token so the grid follows the card surface if the
+       panel ever gains a dark surface token. Inherits to every cell below. */
+    --tpl-grid-cell: #fff;
+    max-height: 68vh;
+    overflow: auto;
+    border-radius: var(--tpl-radius);
+    background: var(--tpl-grid-cell, #fff);
+}
+.cmp-grid {
+    margin-bottom: 0;
+    border-collapse: separate;
+    border-spacing: 0;
+    background: var(--tpl-grid-cell, #fff);
+}
+
+/* Column headers — spreadsheet header band. */
+.cmp-grid thead th {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: var(--tpl-bg-soft);
+    border-bottom: 2px solid var(--tpl-border-strong);
+    border-right: 1px solid var(--tpl-border);
+    font-size: 11.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .03em;
+    color: var(--tpl-text-2);
+    white-space: nowrap;
+    padding: .5rem .55rem;
+    min-width: 160px;
+}
+.cmp-grid thead th:last-child { border-right: 0; }
+.cmp-grid-th { display: flex; align-items: center; justify-content: space-between; gap: .4rem; }
+
+/* Fill-down control — appears on header hover, like a spreadsheet handle. */
+.cmp-fill-down {
+    flex: 0 0 auto;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--tpl-text-muted);
+    border-radius: 4px;
+    padding: 1px 5px;
+    line-height: 1;
+    font-size: 11px;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity .12s ease, color .12s ease, background .12s ease;
+}
+.cmp-grid thead th:hover .cmp-fill-down,
+.cmp-fill-down:focus { opacity: 1; }
+.cmp-fill-down:hover {
+    color: var(--tpl-primary);
+    background: var(--tpl-primary-soft);
+    border-color: var(--tpl-primary-border);
+}
+.cmp-fill-down.is-done { opacity: 1; color: var(--tpl-green-2); background: var(--tpl-green-soft); }
+
+/* Body cells own the gridlines; the input inside is chrome-free. */
+.cmp-grid tbody td {
+    position: relative;          /* anchors the changed-cell corner tick */
+    padding: 0;
+    border-bottom: 1px solid var(--tpl-line);
+    border-right: 1px solid var(--tpl-line);
+    vertical-align: middle;
+    background: var(--tpl-grid-cell, #fff);
+}
+.cmp-grid tbody td:last-child { border-right: 0; }
+.cmp-grid tbody tr:last-child td { border-bottom: 0; }
+
+/* Frozen identity column, styled as a row header. */
+.cmp-grid .cmp-grid-id {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    background: var(--tpl-bg-soft);
+    border-right: 2px solid var(--tpl-border-strong);
+    min-width: 210px;
+    padding: .4rem .6rem;
+}
+.cmp-grid thead .cmp-grid-id { z-index: 4; }
+
+/* Row hover reads across the whole row, like a spreadsheet selection. */
+.cmp-grid tbody tr:hover td { background: var(--tpl-primary-soft); }
+.cmp-grid tbody tr:hover .cmp-grid-id { background: var(--tpl-primary-soft); }
+
+/* The input IS the cell. */
+.cmp-grid .form-control {
+    width: 100%;
+    height: 34px;
+    padding: .25rem .55rem;
+    font-size: 13px;
+    line-height: 1.3;
+    color: var(--tpl-text);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+/* appearance:none only on the select — stripping it from input[type=date]
+   also removes Chrome's calendar picker indicator. */
+.cmp-grid select.form-control {
+    height: 34px;
+    padding-right: 1.4rem;
+    -webkit-appearance: none;
+    appearance: none;
+    /* Native chevron, drawn from the theme text colour rather than an image. */
+    background-image: linear-gradient(45deg, transparent 50%, var(--tpl-text-3) 50%),
+                      linear-gradient(135deg, var(--tpl-text-3) 50%, transparent 50%);
+    background-position: calc(100% - 14px) 15px, calc(100% - 9px) 15px;
+    background-size: 5px 5px, 5px 5px;
+    background-repeat: no-repeat;
+}
+
+/* Empty-cell placeholder. Muted, but present — an empty text cell has to look
+   like a field you can type in, matching the "—" the selects already show. */
+.cmp-grid .form-control::placeholder { color: var(--tpl-text-muted); opacity: 1; }
+.cmp-grid .form-control:focus::placeholder { color: transparent; }
+
+/* Hover affordance — the cell outlines itself so it is obviously editable
+   before you click, which a fully flat cell never communicates. */
+/* :not(:focus-within) so the hover outline never fights the focus ring —
+   the hover rule is more specific and would otherwise win on both. */
+.cmp-grid tbody td:hover:not(:focus-within) .form-control {
+    box-shadow: inset 0 0 0 1px var(--tpl-border-strong);
+    background: var(--tpl-grid-cell, #fff);
+    cursor: text;
+}
+.cmp-grid tbody td:hover select.form-control { cursor: pointer; }
+
+/* Active cell — inset ring sits ON the gridline, nothing shifts. */
+.cmp-grid .form-control:focus {
+    outline: 2px solid var(--tpl-primary);
+    outline-offset: -2px;
+    background: var(--tpl-grid-cell, #fff);
+    box-shadow: none;
+    position: relative;
+    z-index: 1;
+}
+.cmp-grid td:focus-within { background: var(--tpl-grid-cell, #fff) !important; }
+
+/* Unsaved edit — fills the cell, so it is visible while scanning a big sheet. */
+.cmp-grid td.is-dirty,
+.cmp-grid tbody tr:hover td.is-dirty { background: var(--tpl-amber-soft); }
+.cmp-grid td.is-dirty .form-control { font-weight: 600; }
+.cmp-grid td.is-dirty::after {
+    /* Corner tick, the spreadsheet convention for "changed / has a note". */
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    border: 4px solid transparent;
+    border-top-color: var(--tpl-amber);
+    border-right-color: var(--tpl-amber);
+    pointer-events: none;
+}
+
+.cmp-grid-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    padding: .7rem .9rem;
+    background: var(--tpl-bg, #fff);
+    border-top: 1px solid var(--tpl-border);
+    border-radius: 0 0 var(--tpl-radius) var(--tpl-radius);
+}
+.cmp-grid-dirty { font-size: 12.5px; color: var(--tpl-amber); font-weight: 600; }
+
+/* ---------------------------------------------------------------------------
+   10. Responsive.
+   --------------------------------------------------------------------------- */
+@media (max-width: 575.98px) {
+    .cmp-ring-wrap, .cmp-ring { width: 104px; height: 104px; }
+    .cmp-ring-num { font-size: 1.5rem; }
+    .cmp-stat-num { font-size: 1.4rem; }
+    .cmp-grid .cmp-grid-id { min-width: 150px; }
+}

@@ -19,6 +19,7 @@ class AcademicDashboardController extends Controller
     public function index(): View
     {
         $schoolId = auth()->user()->school_id;
+        $schoolId = $schoolId !== null ? (int) $schoolId : null;
 
         // Current session
         $currentSession = app(\App\Services\Academic\AcademicYearService::class)->currentOrNull($schoolId);

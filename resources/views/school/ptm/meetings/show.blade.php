@@ -171,8 +171,15 @@
                     @forelse($invitePreview['channels'] as $ch => $rate)
                         <tr><td>{{ strtoupper($ch) }} rate / message</td><td class="text-right">{{ $cur }}{{ number_format($rate, 2) }}</td></tr>
                     @empty
-                        <tr><td colspan="2" class="text-success"><i class="fas fa-gift mr-1"></i> Only free channels (email/push) — no wallet charge.</td></tr>
+                        @if(empty($invitePreview['unpriced_channels']))
+                            {{-- Only claim "free" when nothing billable is unpriced — an
+                                 unpriced billable channel is an unknown cost, not a zero one. --}}
+                            <tr><td colspan="2" class="text-success"><i class="fas fa-gift mr-1"></i> Only free channels (email/push) — no wallet charge.</td></tr>
+                        @endif
                     @endforelse
+                    @foreach($invitePreview['unpriced_channels'] as $ch)
+                        <tr class="text-danger"><td>{{ strtoupper($ch) }} rate / message</td><td class="text-right">not configured</td></tr>
+                    @endforeach
                     @if(!empty($invitePreview['channels']))
                         <tr><td>Cost per recipient</td><td class="text-right">{{ $cur }}{{ number_format($invitePreview['per_recipient'], 2) }}</td></tr>
                         <tr class="font-weight-bold"><td>Estimated total</td><td class="text-right">{{ $cur }}{{ number_format($invitePreview['total'], 2) }}</td></tr>
@@ -181,7 +188,17 @@
                 </tbody>
             </table>
 
-            @if($invitePreview['affordable'])
+            @if($r === 'unpriced_channel')
+                {{-- Billable channel with no active rate card: the total is NOT an
+                     upper bound, so we must not offer "top up" as the remedy. --}}
+                <div class="alert alert-danger mb-0">
+                    <i class="fas fa-ban mr-1"></i>
+                    {{ implode(' and ', array_map('strtoupper', $invitePreview['unpriced_channels'])) }}
+                    will be charged to your wallet, but no active rate is configured, so the cost
+                    can't be worked out. <strong>No messages will be sent.</strong>
+                    Ask the platform administrator to set a rate card for this channel.
+                </div>
+            @elseif($invitePreview['affordable'])
                 @if($invitePreview['total'] > 0)
                     <div class="alert alert-light border py-2 mb-0" style="font-size:0.82rem;">
                         <i class="fas fa-info-circle text-muted mr-1"></i> {{ $cur }}{{ number_format($invitePreview['total'], 2) }} will be debited from your communication wallet. Email/push are free.

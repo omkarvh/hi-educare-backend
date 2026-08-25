@@ -44,14 +44,40 @@
                 </div>
                 <div class="row">
                     <div class="col-md-6 mb-3 bm-field-col">
-                        <label for="ip_address">IP Address <span class="text-danger">*</span></label>
+                        <label for="ip_address">IP Address <span class="text-danger" id="ip_req">*</span> <small class="text-muted" id="ip_opt" style="display:none;">(LAN only — not needed for cloud)</small></label>
                         <input type="text" name="ip_address" id="ip_address" class="form-control @error('ip_address') is-invalid @enderror" value="{{ old('ip_address', $device->ip_address) }}" required>
                         @error('ip_address') <span class="invalid-feedback">{{ $message }}</span> @enderror
                     </div>
                     <div class="col-md-6 mb-3 bm-field-col">
-                        <label for="port">Port <span class="text-danger">*</span></label>
+                        <label for="port">Port <span class="text-danger" id="port_req">*</span></label>
                         <input type="number" name="port" id="port" class="form-control @error('port') is-invalid @enderror" value="{{ old('port', $device->port) }}" required>
                         @error('port') <span class="invalid-feedback">{{ $message }}</span> @enderror
+                    </div>
+                </div>
+
+                {{-- Optional IP allowlist — main defence for serial-authenticated ADMS --}}
+                <div class="row" id="allowed_ips_row" style="{{ $device->push_mode === 'push' ? '' : 'display:none;' }}">
+                    <div class="col-md-12 mb-3">
+                        <label for="allowed_ips">Allowed IPs <small class="text-muted">(optional, recommended for ADMS)</small></label>
+                        <input type="text" name="allowed_ips" id="allowed_ips" class="form-control" value="{{ old('allowed_ips', $device->allowed_ips) }}" placeholder="e.g. 203.0.113.9, 192.168.1.0/24">
+                        <small class="text-muted">Only accept punches from these IPs / CIDR ranges. Leave empty to allow any. Use your school's static public IP for the strongest protection.</small>
+                    </div>
+                </div>
+
+                {{-- Brand — for Cloud Push devices; decides ADMS (iclock) vs JSON webhook --}}
+                <div class="row" id="brand_row" style="{{ $device->push_mode === 'push' ? '' : 'display:none;' }}">
+                    <div class="col-md-12 mb-3">
+                        <label for="brand">Device Brand</label>
+                        <select name="brand" id="brand" class="custom-select">
+                            <option value="">— Generic (JSON webhook) —</option>
+                            @foreach(config('biometric_devices.brands', []) as $key => $b)
+                                @continue(($b['protocol'] ?? '') === 'agent')
+                                <option value="{{ $key }}" {{ $device->brand == $key ? 'selected' : '' }}>
+                                    {{ $b['label'] }} — {{ $b['protocol'] === 'iclock' ? 'ADMS / iclock' : 'JSON webhook' }}
+                                </option>
+                            @endforeach
+                        </select>
+                        <small class="text-muted">ZKTeco / eSSL / Realtime use ADMS (iclock); others use the JSON webhook.</small>
                     </div>
                 </div>
                 <div class="row">
@@ -263,21 +289,37 @@
         const ipAddressInput = document.getElementById('ip_address');
         const portInput = document.getElementById('port');
         const dutySection = document.getElementById('duty_mode_section');
+        const brandRow = document.getElementById('brand_row');
+        const ipReq = document.getElementById('ip_req');
+        const ipOpt = document.getElementById('ip_opt');
+        const portReq = document.getElementById('port_req');
 
-        function toggleFields() {
-            if (pushModeSelect.value === 'camera') {
-                ipAddressInput.removeAttribute('required');
-                portInput.removeAttribute('required');
-                ipAddressInput.closest('.bm-field-col').style.opacity = '0.5';
-                portInput.closest('.bm-field-col').style.opacity = '0.5';
-                if(dutySection) dutySection.style.display = '';
-            } else {
+        function setLanRequired(required) {
+            // Only LAN/agent devices need an IP + port. Cloud (push) and camera
+            // devices reach us over the internet, so those fields are optional.
+            if (required) {
                 ipAddressInput.setAttribute('required', 'required');
                 portInput.setAttribute('required', 'required');
-                ipAddressInput.closest('.bm-field-col').style.opacity = '1';
-                portInput.closest('.bm-field-col').style.opacity = '1';
-                if(dutySection) dutySection.style.display = 'none';
+            } else {
+                ipAddressInput.removeAttribute('required');
+                portInput.removeAttribute('required');
             }
+            const op = required ? '1' : '0.5';
+            ipAddressInput.closest('.bm-field-col').style.opacity = op;
+            portInput.closest('.bm-field-col').style.opacity = op;
+            if (ipReq) ipReq.style.display = required ? '' : 'none';
+            if (portReq) portReq.style.display = required ? '' : 'none';
+            if (ipOpt) ipOpt.style.display = required ? 'none' : '';
+        }
+
+        const allowedIpsRow = document.getElementById('allowed_ips_row');
+
+        function toggleFields() {
+            const mode = pushModeSelect.value;
+            setLanRequired(mode === 'agent');
+            if (dutySection) dutySection.style.display = mode === 'camera' ? '' : 'none';
+            if (brandRow) brandRow.style.display = mode === 'push' ? 'flex' : 'none';
+            if (allowedIpsRow) allowedIpsRow.style.display = mode === 'push' ? 'flex' : 'none';
         }
 
         if(pushModeSelect) {

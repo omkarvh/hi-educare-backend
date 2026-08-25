@@ -630,7 +630,7 @@ class LibraryBookController extends Controller
     public function create()
     {
         $categories = BookCategory::where('school_id', Auth::user()->school_id)->orderBy('name')->get();
-        $classes = SchoolClass::where('school_id', Auth::user()->school_id)->orderBy('name')->get();
+        $classes = SchoolClass::where('school_id', Auth::user()->school_id)->orderedByLevel()->get();
         return view('school.library.books.create', compact('categories', 'classes'));
     }
 
@@ -684,7 +684,7 @@ class LibraryBookController extends Controller
     public function edit(LibraryBook $book)
     {
         $categories = BookCategory::where('school_id', Auth::user()->school_id)->orderBy('name')->get();
-        $classes = SchoolClass::where('school_id', Auth::user()->school_id)->orderBy('name')->get();
+        $classes = SchoolClass::where('school_id', Auth::user()->school_id)->orderedByLevel()->get();
         return view('school.library.books.edit', compact('book', 'categories', 'classes'));
     }
 

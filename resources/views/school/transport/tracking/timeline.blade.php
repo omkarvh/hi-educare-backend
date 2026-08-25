@@ -300,6 +300,7 @@
                 'lat' => (float)$s->latitude,
                 'lng' => (float)$s->longitude,
                 'order' => $s->stop_order,
+                'route' => optional($s->route)->name,
             ];
         })->values();
     @endphp
@@ -351,7 +352,7 @@
             className: ''
         });
         L.marker([stop.lat, stop.lng], {icon: stopIcon}).addTo(map)
-            .bindPopup(`<b>Stop #${stop.order}:</b> ${stop.name}`);
+            .bindPopup(`<b>Stop #${stop.order}:</b> ${stop.name}` + (stop.route ? `<br><small>${stop.route}</small>` : ''));
     });
 
     // ─── Moving Bus Marker (for focus & playback) ─────────

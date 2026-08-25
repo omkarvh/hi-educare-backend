@@ -34,7 +34,7 @@ class SeatingPlanController extends Controller
     public function create(Request $request): View
     {
         $exams   = Exam::orderByDesc('start_date')->get();
-        $classes = SchoolClass::with('sections')->orderBy('name')->get();
+        $classes = SchoolClass::with('sections')->orderedByLevel()->get();
         $halls   = ExamHall::active()->orderBy('name')->get();
 
         return view('apps.tools.seating-planner.plans.create', compact('exams', 'classes', 'halls'));

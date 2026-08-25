@@ -40,6 +40,17 @@ class TransportRoute extends Model
         return $this->hasMany(RouteStop::class)->orderBy('stop_order');
     }
 
+    /** When this route runs — the timetable behind the driver's "today" list. */
+    public function schedules()
+    {
+        return $this->hasMany(TransportRouteSchedule::class)->orderBy('start_time');
+    }
+
+    public function trips()
+    {
+        return $this->hasMany(VehicleTrip::class);
+    }
+
     /**
      * The students that belong to the route.
      */

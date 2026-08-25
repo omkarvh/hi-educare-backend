@@ -352,7 +352,7 @@ class SchoolWebsiteBuilderController extends Controller
 
         $classes = SchoolClass::withoutGlobalScopes()
             ->where('school_id', $school->id)
-            ->orderBy('name')
+            ->orderedByLevel()
             ->get();
 
         $customFields = AdmissionFormField::where('school_id', $school->id)

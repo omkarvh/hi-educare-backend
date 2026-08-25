@@ -5,6 +5,10 @@
 
     RewriteEngine On
 
+    # CRITICAL: force private media through Laravel (before all other rules)
+    RewriteCond %{REQUEST_URI} ^/media/private/
+    RewriteRule ^ index.php [L]
+
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]

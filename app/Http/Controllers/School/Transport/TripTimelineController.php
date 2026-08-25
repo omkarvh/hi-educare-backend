@@ -38,11 +38,17 @@ class TripTimelineController extends Controller
                     ->orderBy('recorded_at', 'asc')
                     ->get();
 
-                // Get route stops for the vehicle's route
-                $route = TransportRoute::where('vehicle_id', $selectedVehicle->id)->first();
-                if ($route) {
-                    $routeStops = $route->stops;
-                }
+                // Stops for ALL of the vehicle's routes. A bus that runs one route
+                // in the morning and another in the afternoon used to plot only
+                // the first route's stops against a full day of breadcrumbs.
+                // The parent route is attached to each stop so the map can label
+                // which route a marker belongs to (stop_order repeats per route).
+                $routeStops = TransportRoute::where('vehicle_id', $selectedVehicle->id)
+                    ->with('stops')
+                    ->get()
+                    ->flatMap(fn ($route) => $route->stops->each(
+                        fn ($stop) => $stop->setRelation('route', $route)
+                    ));
 
                 // Get stop arrival/departure records for this vehicle on this date
                 $stopArrivals = StopArrival::where('vehicle_id', $selectedVehicle->id)
@@ -91,9 +97,18 @@ class TripTimelineController extends Controller
                 ->orderBy('recorded_at', 'asc')
                 ->get(['latitude', 'longitude', 'speed', 'recorded_at']);
 
-            // Get route stops
-            $route = TransportRoute::where('vehicle_id', $vehicle->id)->first();
-            $routeStops = $route ? $route->stops()->get(['name', 'latitude', 'longitude', 'stop_order']) : [];
+            // Stops across ALL of the vehicle's routes (see index()).
+            $routeStops = TransportRoute::where('vehicle_id', $vehicle->id)
+                ->with('stops')
+                ->get()
+                ->flatMap(fn ($route) => $route->stops->map(fn ($stop) => [
+                    'name' => $stop->name,
+                    'latitude' => $stop->latitude,
+                    'longitude' => $stop->longitude,
+                    'stop_order' => $stop->stop_order,
+                    'route_name' => $route->name,
+                ]))
+                ->values();
 
             // Calculate trip summary
             $summary = null;

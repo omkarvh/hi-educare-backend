@@ -3,17 +3,18 @@
 namespace App\Http\Controllers\School\Academics;
 
 use App\Http\Controllers\Controller;
+use App\Models\PeriodSet;
 use App\Models\Section;
 use App\Models\Staff;
 use App\Models\TimeSlot;
 use App\Models\Timetable;
+use App\Services\Pdf\PdfRenderer;
 use App\Support\Timetable\Days;
 use App\Traits\HandlesPdfAssets;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
-use Spatie\Browsershot\Browsershot;
 
 /**
  * Read-only operational views for the timetable: per-teacher schedules, school-wide
@@ -64,6 +65,9 @@ class TimetableReportController extends Controller
         $sessionId = $this->currentSessionId();
         $teachers = $this->teacherList();
         $timeSlots = $this->teachingSlots();
+        // Grid scaffold includes BREAK slots too, so lunch/recess show as spanning
+        // rows in the schedule (the finder dropdown above still uses teaching-only).
+        $gridRows = TimeSlot::orderBy('sort_order')->orderBy('start_time')->get();
         $days = Days::all();
 
         // Periods/week per teacher (workload), keyed by staff id.
@@ -75,16 +79,24 @@ class TimetableReportController extends Controller
                 ->pluck('periods', 'staff_id');
         }
 
+        // A teacher landing here with no explicit pick sees THEIR OWN schedule first
+        // (this is their "My Timetable"); an admin still gets the picker.
+        $user = Auth::user();
+        $targetStaffId = $request->filled('staff_id')
+            ? (int) $request->staff_id
+            : (($user->user_type === 'teacher') ? optional($user->staff)->id : null);
+
         $selectedTeacher = null;
         $grid = collect();
-        if ($request->filled('staff_id') && $sessionId) {
-            $selectedTeacher = Staff::with('user')->findOrFail($request->staff_id);
+        if ($targetStaffId && $sessionId) {
+            $selectedTeacher = Staff::with('user')->findOrFail($targetStaffId);
             $grid = $this->teacherGrid((int) $selectedTeacher->id, $sessionId);
         }
 
         return view('school.academics.timetable.teachers', compact(
             'teachers',
             'timeSlots',
+            'gridRows',
             'days',
             'workload',
             'selectedTeacher',
@@ -148,8 +160,14 @@ class TimetableReportController extends Controller
         $sessionId = $this->currentSessionId();
         $section = Section::with('schoolClass')->findOrFail($request->section_id);
 
-        $timeSlots = $this->teachingSlots();
-        $breaks = TimeSlot::where('type', 'break')->orderBy('sort_order')->orderBy('start_time')->get();
+        // Rows = this section's shift (its period set), for both teaching periods and breaks.
+        $periodSet = PeriodSet::forSection($section);
+        $timeSlots = TimeSlot::teaching()
+            ->when($periodSet, fn($q) => $q->where('period_set_id', $periodSet->id))
+            ->orderBy('sort_order')->orderBy('start_time')->get();
+        $breaks = TimeSlot::where('type', 'break')
+            ->when($periodSet, fn($q) => $q->where('period_set_id', $periodSet->id))
+            ->orderBy('sort_order')->orderBy('start_time')->get();
         $days = Days::all();
         $grid = Timetable::where('section_id', $section->id)
             ->when($sessionId, fn($q) => $q->where('academic_session_id', $sessionId))
@@ -187,9 +205,13 @@ class TimetableReportController extends Controller
         $timeSlots = $this->teachingSlots();
         $days = Days::all();
 
+        // Rank by the school's own class order, not by class NAME — sorting on the
+        // name puts Class IX before Class V. See docs/class-ordering-consistency-plan.md.
+        $classRank = \App\Models\SchoolClass::orderedByLevel()->pluck('id')->flip();
+
         $sections = Section::with('schoolClass')
             ->get()
-            ->sortBy(fn($s) => [optional($s->schoolClass)->name, $s->name])
+            ->sortBy(fn($s) => [$classRank[$s->school_class_id] ?? PHP_INT_MAX, $s->name])
             ->values();
 
         $entries = $sessionId
@@ -207,7 +229,7 @@ class TimetableReportController extends Controller
 
     /**
      * Render printable HTML as a browser page (default) or a PDF download when
-     * ?format=pdf — Browsershot first, DomPDF fallback (mirrors MarkSheetController).
+     * ?format=pdf — browser engine first, DomPDF fallback (mirrors MarkSheetController).
      */
     private function output(Request $request, string $html, string $filename, bool $landscape)
     {
@@ -218,18 +240,18 @@ class TimetableReportController extends Controller
         $safeName = preg_replace('/[^A-Za-z0-9\- ]/', '', $filename) . '.pdf';
 
         try {
-            $renderer = Browsershot::html($html);
-            $this->configureBrowsershot($renderer);
-            if ($landscape) {
-                $renderer->landscape();
-            }
-            return response($renderer->pdf())
+            $pdf = app(PdfRenderer::class)->pdf($html, ['landscape' => $landscape]);
+
+            return response($pdf)
                 ->header('Content-Type', 'application/pdf')
-                ->header('Content-Disposition', 'inline; filename="' . $safeName . '"');
+                ->header('Content-Disposition', 'inline; filename="' . $safeName . '"')
+                // The DomPDF fallback is silent by design — this names the
+                // engine that actually produced the file.
+                ->header('X-Pdf-Engine', app(PdfRenderer::class)->name());
         } catch (\Throwable $e) {
-            Log::warning('Timetable Browsershot failed, falling back to DomPDF: ' . $e->getMessage());
+            Log::warning('Timetable Chrome render failed, falling back to DomPDF: ' . $e->getMessage());
             $pdf = Pdf::loadHTML($html)->setPaper('a4', $landscape ? 'landscape' : 'portrait');
-            return $pdf->download($safeName);
+            return $pdf->download($safeName, ['X-Pdf-Engine' => 'dompdf-fallback']);
         }
     }
 }

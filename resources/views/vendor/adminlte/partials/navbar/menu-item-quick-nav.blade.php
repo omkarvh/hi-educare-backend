@@ -136,6 +136,24 @@
     padding: 2rem 1rem;
     color: #94a3b8;
 }
+/* Footer link out to the full ERP Navigator (school.explore). This dropdown is
+   a flat list of links; the Navigator is the same catalog grouped by module
+   with descriptions and search, so it is the natural "more" destination. */
+.pw-quicknav-foot {
+    position: sticky;
+    bottom: 0;
+    background: #ffffff;
+    border-top: 1px solid #e5e7eb;
+    padding: 0.6rem 1rem;
+    text-align: center;
+}
+.pw-quicknav-foot a {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--tpl-primary, #4f46e5) !important;
+    text-decoration: none !important;
+}
+.pw-quicknav-foot a:hover { text-decoration: underline !important; }
 
 @media (max-width: 992px) { .pw-mega-wrapper { column-count: 3; } }
 @media (max-width: 768px) {
@@ -195,6 +213,14 @@
                 <p>No matching items found</p>
             </div>
         </div>
+
+        @can('system.navigator.view')
+            <div class="pw-quicknav-foot">
+                <a href="{{ route('school.explore') }}">
+                    <i class="fas fa-compass"></i> Explore the full ERP map
+                </a>
+            </div>
+        @endcan
     </div>
 </li>
 

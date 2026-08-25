@@ -17,6 +17,13 @@ class SchoolWebsiteBuilderMenuSeeder extends Seeder
 {
     public function run(): void
     {
+        // Superseded by the "School Website" top-level group (MasterMenuSeeder +
+        // …150000_promote_website_to_top_level_module). Re-running this after the
+        // promotion would drag the entry back under Settings & Billing.
+        if (MasterMenuItem::where('name', 'School Website')->whereNull('route')->exists()) {
+            return;
+        }
+
         $masterItem = MasterMenuItem::firstOrCreate(
             ['name' => 'Website Builder'],
             [

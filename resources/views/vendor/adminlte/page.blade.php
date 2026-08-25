@@ -34,7 +34,27 @@ $settings = \App\Support\AdminUiSettings::all();
 $adminTheme = $settings['admin_theme'] ?? 'default';
 $customPrimary = $settings['admin_custom_primary'] ?? '#f37021';
 $customSidebar = $settings['admin_custom_sidebar'] ?? '#2c2f33';
+
+// Resolve the chosen "Sidebar Accent Color" to a hex so the active-item marker
+// (border-left / active submenu text) actually follows the dropdown instead of
+// the hard-coded brand orange in custom_v3.css. For the Custom theme the accent
+// deliberately tracks the custom primary so both stay in sync.
+$sidebarAccentMap = [
+    'primary' => '#007bff', 'info' => '#17a2b8', 'success' => '#28a745',
+    'danger' => '#dc3545', 'warning' => '#ffc107', 'indigo' => '#6610f2',
+    'navy' => '#001f3f', 'purple' => '#6f42c1', 'fuchsia' => '#f012be',
+    'pink' => '#e83e8c', 'maroon' => '#d81b60', 'orange' => '#fd7e14',
+    'lime' => '#01ff70', 'teal' => '#20c997', 'olive' => '#3d9970',
+];
+$sidebarAccentKey = $settings['admin_sidebar_accent'] ?? 'primary';
+$sidebarAccentHex = $adminTheme === 'custom'
+    ? $customPrimary
+    : ($sidebarAccentMap[$sidebarAccentKey] ?? '#f37021');
 @endphp
+
+{{-- Sidebar accent marker color — read by custom_v3.css via var(--pw-sidebar-accent). --}}
+<style>:root { --pw-sidebar-accent: {{ $sidebarAccentHex }}; }</style>
+
 
 @if($adminTheme === 'custom')
 <style>

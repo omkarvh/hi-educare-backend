@@ -309,10 +309,7 @@ class OtpLoginService
         if ($user->school?->fcm_enabled) {
             $fcmService = app(\App\Services\FcmService::class);
             if ($fcmService->isConfigured()) {
-                $firebaseConfig = json_decode(
-                    \App\Models\Setting::where('key', 'fcm_app_config')->value('value'),
-                    true
-                );
+                $firebaseConfig = $fcmService->appConfigFor($user->school, \App\Services\FcmService::appForUser($user));
             }
         }
 

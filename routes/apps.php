@@ -52,16 +52,26 @@ Route::middleware('module:apps_center')->group(function () {
         // Import / Export
         Route::get('import', [QPGImportController::class, 'showForm'])->name('import.form');
         Route::post('import', [QPGImportController::class, 'import'])->name('import.store');
+        // Copy questions from the Online Exam bank into the QPG bank (one-way).
+        Route::get('import/online-bank', [QPGImportController::class, 'onlineBankForm'])->name('online-bank.form');
+        Route::post('import/online-bank', [QPGImportController::class, 'importOnlineBank'])->name('online-bank.import');
         Route::get('import/template', [QPGImportController::class, 'downloadTemplate'])->name('import.template');
         Route::get('export', [QPGImportController::class, 'export'])->name('export');
 
         // Paper Wizard
         Route::get('papers/create', [QPGPaperController::class, 'create'])->name('papers.create');
         Route::post('papers/store-setup', [QPGPaperController::class, 'storeSetup'])->name('papers.store-setup');
+        // Edit an existing paper's setup (title / class / subject / marks…).
+        Route::get('papers/{paper}/edit', [QPGPaperController::class, 'editSetup'])->name('papers.edit');
+        Route::put('papers/{paper}/setup', [QPGPaperController::class, 'updateSetup'])->name('papers.update-setup');
         Route::get('papers/{paper}/sections', [QPGPaperController::class, 'sections'])->name('papers.sections');
         Route::post('papers/{paper}/sections', [QPGPaperController::class, 'storeSections'])->name('papers.store-sections');
         Route::get('papers/{paper}/questions', [QPGPaperController::class, 'pickQuestions'])->name('papers.pick-questions');
         Route::post('papers/{paper}/questions', [QPGPaperController::class, 'storeQuestions'])->name('papers.store-questions');
+        Route::post('papers/{paper}/auto-assign', [QPGPaperController::class, 'autoAssign'])->name('papers.auto-assign');
+        // Rich per-section auto-fill by difficulty blueprint (append) + clear.
+        Route::post('papers/{paper}/sections/{section}/auto-fill', [QPGPaperController::class, 'autoFillSection'])->name('papers.section.auto-fill');
+        Route::delete('papers/{paper}/sections/{section}/questions', [QPGPaperController::class, 'clearSection'])->name('papers.section.clear');
         Route::get('papers/{paper}/preview', [QPGPaperController::class, 'preview'])->name('papers.preview');
 
         // Paper Archive

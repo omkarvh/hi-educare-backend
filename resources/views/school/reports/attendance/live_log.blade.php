@@ -5,6 +5,10 @@
 @section('plugins.DateRangePicker', true)
 
 @section('content_header')
+    {{-- Reached from the Biometric module (?module=biometric), this page keeps
+         that module's header and tabs instead of the reports chrome, so opening
+         it from there does not feel like leaving. --}}
+    @unless(request('module') === 'biometric')
     <x-reports.quick-menu />
     <div class="d-flex justify-content-between align-items-center">
         <h3 class="mb-0"><i class="fas fa-satellite-dish mr-2 text-primary"></i> Attendance Live Log</h3>
@@ -14,6 +18,7 @@
             </span>
         </div>
     </div>
+    @endunless
 @stop
 
 @section('css')
@@ -57,6 +62,13 @@
 @endsection
 
 @section('content')
+
+@if(request('module') === 'biometric')
+    @include('school.biometric._header', [
+        'activeTab' => 'livelog',
+        'headerActions' => '<span class="badge badge-success p-2" id="liveBadge" style="font-size:.85rem;"><span class="live-dot"></span> Live — Auto-refreshing every 10s</span>',
+    ])
+@endif
 
 {{-- ── Stats Row ─────────────────────────────────────────────────── --}}
 <div class="row mb-3" id="statsRow">

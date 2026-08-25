@@ -26,14 +26,32 @@
                 @method('PUT')
                 <div class="card-body">
                     <div class="row">
-                        <div class="form-group col-md-4">
+                        <div class="form-group col-md-3">
                             <label>Template Type</label>
+                            {{-- Marksheet / receipt / admit-card types must be listed here: with no
+                                 matching <option> the browser falls back to the first one, so saving a
+                                 marksheet design silently turned it into a student certificate. --}}
                             <select name="type" id="template_type" class="form-control" required>
                                 <option value="student" {{ old('type', $certificateTemplate->type) == 'student' ? 'selected' : '' }}>Student Certificate / ID Card</option>
                                 <option value="staff_id_card" {{ old('type', $certificateTemplate->type) == 'staff_id_card' ? 'selected' : '' }}>Staff ID Card</option>
+                                <option value="marksheet" {{ old('type', $certificateTemplate->type) == 'marksheet' ? 'selected' : '' }}>Report Card / Marksheet</option>
+                                <option value="admit_card" {{ old('type', $certificateTemplate->type) == 'admit_card' ? 'selected' : '' }}>Admit Card / Hall Ticket</option>
+                                <option value="fee_receipt" {{ old('type', $certificateTemplate->type) == 'fee_receipt' ? 'selected' : '' }}>Fee Receipt</option>
                             </select>
                         </div>
-                        <div class="form-group col-md-8">
+                        <div class="form-group col-md-3">
+                            <label>Used For</label>
+                            <select name="category" id="template_category" class="form-control">
+                                <option value="">Auto-detect from size</option>
+                                <option value="id_card" {{ old('category', $certificateTemplate->category) == 'id_card' ? 'selected' : '' }}>ID Card</option>
+                                <option value="certificate" {{ old('category', $certificateTemplate->category) == 'certificate' ? 'selected' : '' }}>Certificate / Document</option>
+                                <option value="marksheet" {{ old('category', $certificateTemplate->category) == 'marksheet' ? 'selected' : '' }}>Report Card / Marksheet</option>
+                                <option value="admit_card" {{ old('category', $certificateTemplate->category) == 'admit_card' ? 'selected' : '' }}>Admit Card / Hall Ticket</option>
+                                <option value="fee_receipt" {{ old('category', $certificateTemplate->category) == 'fee_receipt' ? 'selected' : '' }}>Fee Receipt</option>
+                            </select>
+                            <small class="text-muted">Decides whether this design appears under ID Cards or under Certificates.</small>
+                        </div>
+                        <div class="form-group col-md-6">
                             <label>Template Name</label>
                             <input type="text" name="name" id="template_name" class="form-control" value="{{ old('name', $certificateTemplate->name) }}" required>
                             <small class="text-danger">Keep a descriptive name (e.g., "Board Marksheet 2025").</small>
@@ -41,6 +59,8 @@
                     </div>
 
                     @include('school.certificates.templates._card_size_fields')
+
+                    @include('school.certificates.templates._exit_document_flag')
 
                     {{-- Thumbnail Upload / Replace --}}
                     @php $thumb = $certificateTemplate->effective_thumbnail; @endphp

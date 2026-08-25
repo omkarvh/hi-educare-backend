@@ -263,6 +263,102 @@
                             'config'      => old('custom_login_config', $school->custom_login_config ?? []),
                         ])
                     </div>
+
+                    <hr style="border-color:#f3f4f6; margin: 6px 0 16px;">
+
+                    {{-- Per-school Firebase push config (white-label / Tier B) --}}
+                    @php $fcm = old('fcm_app_config', optional($school->fcmConfig)->app_config ?? []); @endphp
+                    <div class="form-group">
+                        <label class="sce-label mb-1"><i class="fas fa-bell mr-1"></i> Own App Push Notifications (Firebase)</label>
+                        <p class="sce-hint mt-0 mb-2">
+                            For schools that publish their <b>own app package name</b> on their own store account.
+                            Register that package inside the platform Firebase project, then paste <b>its</b>
+                            App ID &amp; API Key here. The app is configured from the backend at login — nothing is
+                            baked into the build. Leave blank to use the platform-default app config.
+                        </p>
+
+                        <div class="custom-control custom-switch mb-3">
+                            <input type="checkbox" class="custom-control-input" id="fcm_config_active" name="fcm_app_config[is_active]" value="1"
+                                {{ old('fcm_app_config.is_active', optional($school->fcmConfig)->is_active ?? true) ? 'checked' : '' }}>
+                            <label class="custom-control-label" for="fcm_config_active">Use this school's own Firebase app config</label>
+                        </div>
+
+                        <div class="row">
+                            <div class="col-12">
+                                <div class="sce-label text-uppercase" style="font-size:.72rem;letter-spacing:.04em;opacity:.75;">
+                                    <i class="fas fa-mobile-alt mr-1"></i> Parent / Student app package
+                                </div>
+                            </div>
+                            <div class="form-group col-md-6">
+                                <label class="sce-label" for="fcm_app_id">App ID <span class="text-muted">(per package)</span></label>
+                                <input type="text" id="fcm_app_id" name="fcm_app_config[appId]" class="form-control sce-input"
+                                    value="{{ $fcm['appId'] ?? '' }}" placeholder="1:250000000000:android:abc123...">
+                            </div>
+                            <div class="form-group col-md-6">
+                                <label class="sce-label" for="fcm_api_key">API Key <span class="text-muted">(per package)</span></label>
+                                <input type="text" id="fcm_api_key" name="fcm_app_config[apiKey]" class="form-control sce-input"
+                                    value="{{ $fcm['apiKey'] ?? '' }}" placeholder="AIza...">
+                            </div>
+
+                            <div class="col-12">
+                                <div class="sce-label text-uppercase" style="font-size:.72rem;letter-spacing:.04em;opacity:.75;">
+                                    <i class="fas fa-user-tie mr-1"></i> Staff app package
+                                    <span class="text-muted text-lowercase" style="letter-spacing:0;">— only if the school also ships its own staff app</span>
+                                </div>
+                            </div>
+                            <div class="form-group col-md-6">
+                                <label class="sce-label" for="fcm_staff_app_id">Staff App ID</label>
+                                <input type="text" id="fcm_staff_app_id" name="fcm_app_config[staff][appId]" class="form-control sce-input"
+                                    value="{{ $fcm['staff']['appId'] ?? '' }}" placeholder="inherits the App ID above">
+                            </div>
+                            <div class="form-group col-md-6">
+                                <label class="sce-label" for="fcm_staff_api_key">Staff API Key</label>
+                                <input type="text" id="fcm_staff_api_key" name="fcm_app_config[staff][apiKey]" class="form-control sce-input"
+                                    value="{{ $fcm['staff']['apiKey'] ?? '' }}" placeholder="inherits the API Key above">
+                            </div>
+
+                            <div class="col-12">
+                                <div class="sce-label text-uppercase" style="font-size:.72rem;letter-spacing:.04em;opacity:.75;">
+                                    <i class="fas fa-bus mr-1"></i> Driver app package
+                                    <span class="text-muted text-lowercase" style="letter-spacing:0;">— needed for bus trip reminders to reach drivers</span>
+                                </div>
+                            </div>
+                            <div class="form-group col-md-6">
+                                <label class="sce-label" for="fcm_driver_app_id">Driver App ID</label>
+                                <input type="text" id="fcm_driver_app_id" name="fcm_app_config[driver][appId]" class="form-control sce-input"
+                                    value="{{ $fcm['driver']['appId'] ?? '' }}" placeholder="inherits the App ID above">
+                            </div>
+                            <div class="form-group col-md-6">
+                                <label class="sce-label" for="fcm_driver_api_key">Driver API Key</label>
+                                <input type="text" id="fcm_driver_api_key" name="fcm_app_config[driver][apiKey]" class="form-control sce-input"
+                                    value="{{ $fcm['driver']['apiKey'] ?? '' }}" placeholder="inherits the API Key above">
+                            </div>
+
+                            <div class="col-12"><hr class="mt-0 mb-3"></div>
+                            <div class="form-group col-md-4">
+                                <label class="sce-label" for="fcm_sender_id">Messaging Sender ID</label>
+                                <input type="text" id="fcm_sender_id" name="fcm_app_config[messagingSenderId]" class="form-control sce-input"
+                                    value="{{ $fcm['messagingSenderId'] ?? '' }}" placeholder="inherits platform default">
+                            </div>
+                            <div class="form-group col-md-4">
+                                <label class="sce-label" for="fcm_project_id">Project ID</label>
+                                <input type="text" id="fcm_project_id" name="fcm_app_config[projectId]" class="form-control sce-input"
+                                    value="{{ $fcm['projectId'] ?? '' }}" placeholder="inherits platform default">
+                            </div>
+                            <div class="form-group col-md-4">
+                                <label class="sce-label" for="fcm_storage_bucket">Storage Bucket</label>
+                                <input type="text" id="fcm_storage_bucket" name="fcm_app_config[storageBucket]" class="form-control sce-input"
+                                    value="{{ $fcm['storageBucket'] ?? '' }}" placeholder="optional">
+                            </div>
+                        </div>
+                        <small class="sce-hint">
+                            <i class="fas fa-info-circle mr-1"></i> Sender ID / Project ID / Storage Bucket are shared across the
+                            Firebase project — leave them blank to inherit the platform defaults. Sending uses the platform
+                            service account, so no separate key is needed here. A school with its own apps publishes
+                            <b>two</b> packages, so register both in the Firebase project and give each its own App ID above;
+                            staff logins receive the staff pair, parent/student logins the first one.
+                        </small>
+                    </div>
                 </div>
             </section>
 
@@ -345,10 +441,40 @@
     $sbColors = $sb['colors'] ?? [];
     $sbName   = $sb['app_name'] ?? '';
     $sbLogo   = $sb['logo_override'] ?? null;
-    $hasOverride = !empty($sb);
+    $sbApps   = is_array($sb['apps'] ?? null) ? $sb['apps'] : [];
+    // `terms` (academic wording) shares this column and is a different feature —
+    // a school with only wording set is NOT branding-overridden.
+    $hasOverride = $sbName !== '' || !empty($sbLogo) || !empty($sbColors) || !empty($sbApps);
     // Effective platform brand — shown as the "inherited" default for blank fields.
-    $platform = app(\App\Services\BrandingService::class)->resolve(null);
+    $brandingService = app(\App\Services\BrandingService::class);
+    $platform = $brandingService->resolve(null);
     $pc = $platform['colors'];
+
+    // Per-app registry + this school's per-app overlay state. The inherited value
+    // shown for each app is what the app resolves to WITHOUT this school's block,
+    // i.e. the school-wide override where set, else the platform brand.
+    $brandApps = config('app_branding.apps', []);
+    $schoolAppState = [];
+    foreach ($brandApps as $appKey => $appCfg) {
+        $tokens  = $appCfg['tokens'] ?? ['primary', 'secondary', 'tertiary', 'accent'];
+        $block   = is_array($sbApps[$appKey] ?? null) ? $sbApps[$appKey] : [];
+        $bColors = is_array($block['colors'] ?? null) ? $block['colors'] : [];
+
+        $inherit = [];
+        foreach ($tokens as $token) {
+            $inherit[$token] = $sbColors[$token] ?? $pc[$token] ?? '#000000';
+        }
+
+        $schoolAppState[$appKey] = [
+            'tokens'     => $tokens,
+            'colors'     => $bColors,
+            'inherit'    => $inherit,
+            'app_name'   => $block['app_name'] ?? '',
+            'logo'       => $block['logo_override'] ?? null,
+            'customised' => $block !== [],
+        ];
+    }
+    $inheritName = $sbName !== '' ? $sbName : $platform['app_name'];
 
     // One-click preset palettes (same set as the platform App Branding tab).
     $presets = [
@@ -460,6 +586,102 @@
                     <x-adminlte-input-file name="logo_override" igroup-size="sm" placeholder="Choose app logo..." />
                     @error('logo_override')<span class="invalid-feedback d-block">{{ $message }}</span>@enderror
                 </div>
+
+                {{-- Per-app overrides. Everything above is school-wide; these blocks
+                     let one app differ from the rest for this school. --}}
+                <hr class="my-3">
+                <label class="sce-label d-block mb-2">
+                    <i class="fas fa-mobile-alt mr-1"></i> Per-app overrides
+                    <small class="text-muted font-weight-normal text-lowercase">— only if one app needs to differ from the settings above.</small>
+                </label>
+
+                <ul class="nav nav-pills nav-sm mb-3" role="tablist">
+                    @foreach($brandApps as $appKey => $appCfg)
+                    <li class="nav-item">
+                        <a class="nav-link {{ $loop->first ? 'active' : '' }}" data-toggle="pill"
+                           href="#sbapp-{{ $appKey }}" role="tab">
+                            <i class="{{ $appCfg['icon'] ?? 'fas fa-mobile-alt' }} mr-1"></i>
+                            {{ $appCfg['label'] ?? $appKey }}
+                            <span class="badge badge-light ml-1 sb-app-state" data-for="{{ $appKey }}">
+                                {{ $schoolAppState[$appKey]['customised'] ? 'Custom' : 'Inherits' }}
+                            </span>
+                        </a>
+                    </li>
+                    @endforeach
+                </ul>
+
+                <div class="tab-content">
+                    @foreach($brandApps as $appKey => $appCfg)
+                    @php $sa = $schoolAppState[$appKey]; @endphp
+                    <div class="tab-pane fade {{ $loop->first ? 'show active' : '' }}" id="sbapp-{{ $appKey }}" role="tabpanel">
+                        <div class="sb-app-panel" data-app="{{ $appKey }}">
+                            <input type="hidden" name="apps[{{ $appKey }}][present]" value="1">
+
+                            @if(!empty($appCfg['note']))
+                            <p class="text-muted text-sm mb-2"><i class="fas fa-info-circle mr-1"></i> {{ $appCfg['note'] }}</p>
+                            @endif
+
+                            <div class="custom-control custom-switch mb-2">
+                                <input type="checkbox" class="custom-control-input sb-app-customise"
+                                       id="sb_{{ $appKey }}_customise" name="apps[{{ $appKey }}][customise]" value="1"
+                                       {{ old("apps.$appKey.customise", $sa['customised']) ? 'checked' : '' }}>
+                                <label class="custom-control-label" for="sb_{{ $appKey }}_customise">
+                                    <strong>Customise this app for this school</strong>
+                                    <span class="text-muted">— off means it follows the settings above.</span>
+                                </label>
+                            </div>
+
+                            <div class="sb-app-fields">
+                                <div class="form-group">
+                                    <label class="sce-label mb-1">App Display Name</label>
+                                    <input type="text" maxlength="40" class="form-control form-control-sm sce-input"
+                                           name="apps[{{ $appKey }}][app_name]"
+                                           value="{{ old("apps.$appKey.app_name", $sa['app_name']) }}"
+                                           placeholder="Inherits: {{ $inheritName }}">
+                                </div>
+
+                                <div class="row">
+                                    @foreach($sa['tokens'] as $token)
+                                    <div class="col-md-3 col-6 form-group">
+                                        <label class="sce-label mb-1 text-capitalize">{{ $token }}</label>
+                                        <div class="input-group input-group-sm">
+                                            <div class="input-group-prepend">
+                                                <input type="color" class="sb-app-picker" data-token="{{ $token }}"
+                                                       value="{{ old("apps.$appKey.$token", ($sa['colors'][$token] ?? '') ?: $sa['inherit'][$token]) }}"
+                                                       style="width:42px;height:calc(2.25rem + 2px);padding:2px;border:1px solid #ced4da;border-right:0;border-radius:.2rem 0 0 .2rem;cursor:pointer;">
+                                            </div>
+                                            <input type="text" data-token="{{ $token }}" maxlength="7"
+                                                   class="form-control sb-app-hex @error("apps.$appKey.$token") is-invalid @enderror"
+                                                   name="apps[{{ $appKey }}][{{ $token }}]"
+                                                   value="{{ old("apps.$appKey.$token", $sa['colors'][$token] ?? '') }}"
+                                                   placeholder="{{ $sa['inherit'][$token] }}">
+                                        </div>
+                                        @error("apps.$appKey.$token")<span class="invalid-feedback d-block">{{ $message }}</span>@enderror
+                                    </div>
+                                    @endforeach
+                                </div>
+
+                                <div class="form-group mb-0">
+                                    <label class="sce-label mb-1">App Logo <small class="text-muted">(blank inherits)</small></label>
+                                    @if($sa['logo'])
+                                        <div class="d-flex align-items-center mb-2" style="gap:10px;">
+                                            <img src="{{ \App\Support\Media::url($sa['logo']) }}" height="34" class="border p-1 bg-white">
+                                            <div class="custom-control custom-checkbox">
+                                                <input type="checkbox" class="custom-control-input"
+                                                       id="sb_{{ $appKey }}_remove_logo" name="apps[{{ $appKey }}][remove_logo]" value="1">
+                                                <label class="custom-control-label text-danger" for="sb_{{ $appKey }}_remove_logo">Remove</label>
+                                            </div>
+                                        </div>
+                                    @endif
+                                    <input type="file" name="apps[{{ $appKey }}][app_logo]" accept="image/png,image/jpeg"
+                                           class="form-control-file @error("apps.$appKey.app_logo") is-invalid @enderror">
+                                    @error("apps.$appKey.app_logo")<span class="invalid-feedback d-block">{{ $message }}</span>@enderror
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    @endforeach
+                </div>
             </fieldset>
         </div>
         <div class="card-footer text-right">
@@ -514,8 +736,70 @@
             setColor('colors_secondary', b.dataset.secondary);
             setColor('colors_tertiary', b.dataset.tertiary);
             setColor('colors_accent', b.dataset.accent);
+            syncAppPlaceholders();
         });
     });
+
+    // ── Per-app override panels ──────────────────────────────────────────────
+    // Blank means inherit, so the placeholder must track the school-wide field
+    // above it live — otherwise it would advertise a value that is no longer
+    // what blank resolves to.
+    function schoolWide(token) {
+        var el = document.getElementById('colors_' + token);
+        var v = el ? el.value.trim() : '';
+        return isHex(v) ? v.toUpperCase() : (el ? el.placeholder : '');
+    }
+    function syncAppPlaceholders() {
+        document.querySelectorAll('.sb-app-hex').forEach(function (t) {
+            var inherited = schoolWide(t.dataset.token);
+            if (inherited) t.placeholder = inherited;
+        });
+    }
+    document.querySelectorAll('.sb-color-hex').forEach(function (t) {
+        t.addEventListener('input', syncAppPlaceholders);
+    });
+    document.querySelectorAll('.sb-color-picker').forEach(function (p) {
+        p.addEventListener('input', syncAppPlaceholders);
+    });
+
+    document.querySelectorAll('.sb-app-panel').forEach(function (panel) {
+        var app = panel.dataset.app;
+        var customise = panel.querySelector('.sb-app-customise');
+        var fieldsEl = panel.querySelector('.sb-app-fields');
+
+        function paint() {
+            var on = !!(customise && customise.checked);
+            if (fieldsEl) fieldsEl.style.opacity = on ? '1' : '.62';
+            var chip = document.querySelector('.sb-app-state[data-for="' + app + '"]');
+            if (chip) chip.textContent = on ? 'Custom' : 'Inherits';
+        }
+
+        panel.querySelectorAll('.sb-app-picker').forEach(function (p) {
+            p.addEventListener('input', function () {
+                var t = panel.querySelector('.sb-app-hex[data-token="' + p.dataset.token + '"]');
+                if (t) t.value = p.value.toUpperCase();
+                if (customise && !customise.checked) { customise.checked = true; }
+                if (toggle && toggle.checked) { toggle.checked = false; setFieldsDisabled(false); }
+                paint();
+            });
+        });
+        panel.querySelectorAll('.sb-app-hex').forEach(function (t) {
+            t.addEventListener('input', function () {
+                if (isHex(t.value)) {
+                    var picker = panel.querySelector('.sb-app-picker[data-token="' + t.dataset.token + '"]');
+                    if (picker) picker.value = t.value;
+                }
+            });
+        });
+        var fileEl = panel.querySelector('input[type="file"]');
+        if (fileEl) fileEl.addEventListener('change', function () {
+            if (customise && !customise.checked) { customise.checked = true; paint(); }
+        });
+        if (customise) customise.addEventListener('change', paint);
+        paint();
+    });
+
+    syncAppPlaceholders();
 })();
 </script>
 @stop

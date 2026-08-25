@@ -70,6 +70,65 @@ class Exam extends Model implements Auditable
     }
 
     /**
+     * Declared class scope — which classes actually sit this exam.
+     *
+     * @return \Illuminate\Database\Eloquent\Relations\BelongsToMany
+     */
+    public function classes()
+    {
+        return $this->belongsToMany(SchoolClass::class, 'exam_classes')->withTimestamps();
+    }
+
+    /**
+     * True when no scope has been declared, which means "every class".
+     *
+     * This is the back-compat rule the exam_classes table ships with: the table
+     * is empty for every pre-existing exam, so they all keep behaving exactly as
+     * they did before scope existed. Never treat an empty scope as "no classes".
+     */
+    public function appliesToAllClasses(): bool
+    {
+        // Prefer an eager-loaded relation so a list of exams costs one query,
+        // not one per row.
+        return $this->relationLoaded('classes')
+            ? $this->classes->isEmpty()
+            : $this->classes()->doesntExist();
+    }
+
+    /**
+     * Scope: exams a given class sits — the query-side twin of appliesToClass().
+     *
+     * "No scope rows = every class" expressed in SQL, so read paths (parent app,
+     * reports) enforce the same rule the admin screens do. While exam_classes is
+     * empty this matches every exam, i.e. it is a no-op on existing data.
+     */
+    public function scopeVisibleToClass($query, ?int $classId)
+    {
+        return $query->where(function ($q) use ($classId) {
+            $q->whereDoesntHave('classes')
+                ->orWhereHas('classes', fn ($c) => $c->where('school_classes.id', $classId));
+        });
+    }
+
+    /**
+     * Is $classId in scope for this exam? Undeclared scope admits every class.
+     */
+    public function appliesToClass(?int $classId): bool
+    {
+        if ($classId === null) {
+            return false;
+        }
+
+        if ($this->appliesToAllClasses()) {
+            return true;
+        }
+
+        return $this->relationLoaded('classes')
+            ? $this->classes->contains('id', $classId)
+            : $this->classes()->where('school_classes.id', $classId)->exists();
+    }
+
+    /**
      * Get all mark distributions for this exam.
      */
     public function markDistributions()
@@ -99,6 +158,14 @@ class Exam extends Model implements Auditable
     public function admitCardSetting()
     {
         return $this->hasOne(ExamAdmitCardSetting::class);
+    }
+
+    /**
+     * Datesheet release records (per class, or one combined school-wide row).
+     */
+    public function datesheetPublications()
+    {
+        return $this->hasMany(DatesheetPublication::class);
     }
 
     /**

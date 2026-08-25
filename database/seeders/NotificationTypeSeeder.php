@@ -28,6 +28,7 @@ class NotificationTypeSeeder extends Seeder
             ['name' => 'ptm_scheduled', 'description' => 'Sent to guardians when a Parent–Teacher Meeting is scheduled.'],
             ['name' => 'lesson_plan_reminder', 'description' => 'Weekly reminder to teachers to submit lesson plans for the coming week.'],
             ['name' => 'admission_followup_due', 'description' => 'Daily reminder to lead owners about admission follow-up tasks due today or overdue.'],
+            ['name' => 'lead_application_request', 'description' => 'Asks an applicant to complete their admission application on the public self-service page.'],
         ];
 
         foreach ($types as $type) {

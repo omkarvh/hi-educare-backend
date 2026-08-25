@@ -59,6 +59,15 @@ return [
                     'blurb' => 'Staff geolocation, punch-time windows and biometric late-detection.',
                 ],
 
+                // Sits next to Attendance deliberately: the exit cutoffs below decide
+                // whether a mid-day exit becomes a Half Day or an Absent.
+                'gate_pass' => [
+                    'label' => 'Gate & Exits', 'icon' => 'fas fa-door-open', 'mode' => 'native',
+                    'view' => 'gate_pass',
+                    'open_route' => 'school.front-office.gate-passes.index',
+                    'blurb' => 'Gate names, approval, exit cutoffs and what a mid-day exit does to attendance.',
+                ],
+
                 'security' => [
                     'label' => 'Security', 'icon' => 'fas fa-shield-alt', 'mode' => 'native',
                     'view' => 'security',
@@ -157,11 +166,14 @@ return [
                     'bullets' => ['Add / edit / reorder form fields', 'Control which fields are required'],
                 ],
 
+                // Points at the builder, not the Full-HTML escape hatch: the
+                // website is its own top-level module now, and this tile is only
+                // a shortcut into it.
                 'landing' => [
-                    'label' => 'Landing Page', 'icon' => 'fas fa-globe', 'mode' => 'link',
-                    'open_route' => 'school.landing-page.index',
-                    'blurb' => "Edit your school's public landing page and templates.",
-                    'bullets' => ['Update hero, sections and content', 'Switch between full HTML templates'],
+                    'label' => 'School Website', 'icon' => 'fas fa-globe', 'mode' => 'link',
+                    'open_route' => 'school.website.dashboard',
+                    'blurb' => "Build and edit your school's public website.",
+                    'bullets' => ['Pages, hero slides, facilities and testimonials', 'Ready-made templates, colours and branding'],
                 ],
 
             ],

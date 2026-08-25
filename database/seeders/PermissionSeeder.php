@@ -18,6 +18,13 @@ class PermissionSeeder extends Seeder
         $permissions = [
             // Front Office
             'frontoffice.dashboard.view', 'frontoffice.enquiry.manage', 'frontoffice.visitor.manage', 'frontoffice.complaint.manage', 'frontoffice.postal.manage',
+            // Gate Pass — `request` is teacher-facing and own-class scoped in the controller;
+            // `verify` is the gate itself and grants nothing else.
+            'frontoffice.gatepass.view', 'frontoffice.gatepass.request', 'frontoffice.gatepass.manage',
+            'frontoffice.gatepass.approve', 'frontoffice.gatepass.verify', 'frontoffice.gatepass.report',
+            // Campus Workers — contract/third-party people. No `verify` permission: the
+            // gate reuses frontoffice.gatepass.verify so the guard scans one screen.
+            'frontoffice.worker.view', 'frontoffice.worker.manage',
 
             // Lead Management (lead.convert is isolated — creates a real Student + parent login)
             'lead.pipeline.view', 'lead.enquiry.manage', 'lead.convert', 'lead.settings.manage', 'lead.report.view', 'lead.ai.use',
@@ -26,10 +33,15 @@ class PermissionSeeder extends Seeder
             'student.admission.create', 'student.list.view', 'student.profile.view', 'student.profile.edit', 'student.profile.delete',
             'student.attendance.view', 'student.attendance.manage',
             'student.category.manage', 'student.disable.manage', 'student.behavior.manage',
+            'student.exit.manage', // record/cancel a permanent exit (stronger than a temporary hold)
 
             // Academics
             'academics.dashboard.view', 'academics.session.manage', 'academics.class.manage', 'academics.section.manage', 'academics.subject.manage',
-            'academics.assign_subject.manage', 'academics.assign_teacher.manage', 'academics.timetable.manage', 'academics.promote.manage',
+            'academics.assign_subject.manage', 'academics.assign_teacher.manage', 'academics.promote.manage',
+            // Timetable split into three tiers: view (read-only surfaces, teachers),
+            // manage (edit the class grid, admin/coordinator), setup (period sets/shifts,
+            // periods, load rules, substitutions — admin-only structural config).
+            'academics.timetable.view', 'academics.timetable.manage', 'academics.timetable.setup',
             'academics.session.switch', // topbar session-context switcher (feature-flagged)
 
             // Examinations
@@ -70,6 +82,9 @@ class PermissionSeeder extends Seeder
 
             // Transport & Inventory
             'transport.manage', 'inventory.manage',
+            // Driver credentials — separate from transport.manage so issuing and
+            // revoking bus sign-ins can be given to the transport office alone.
+            'transport.drivers.manage',
             // Inventory (granular — 'inventory.manage' kept for backward compatibility & reports)
             'inventory.dashboard.view', 'inventory.items.manage', 'inventory.stock.manage',
             'inventory.issues.manage', 'inventory.suppliers.manage', 'inventory.sales.manage',
@@ -90,6 +105,15 @@ class PermissionSeeder extends Seeder
             // Settings & System
             'settings.school.manage', 'settings.roles.manage', 'settings.gateway.manage', 'subscription.manage',
 
+            // Backups — gates school.backups.*, which had no seeder entry at all
+            // (the permission existed only in hand-edited databases).
+            'system.backup.manage',
+
+            // School Website — its own permission so a content/PR person can be
+            // given the public site WITHOUT settings.school.manage (which also
+            // unlocks payment gateway keys, SMTP credentials and Telegram tokens).
+            'website.manage',
+
             // CBC Academics
             'cbc.strand.manage', 'cbc.assessment.manage', 'cbc.competency.manage',
             'cbc.pathway.manage', 'cbc.report.view',
@@ -109,7 +133,7 @@ class PermissionSeeder extends Seeder
         $teacherRole = Role::firstOrCreate(['name' => 'teacher']);
         $teacherRole->givePermissionTo([
             'student.list.view', 'student.profile.view', 'student.attendance.view', 'student.attendance.manage',
-            'academics.dashboard.view', 'academics.timetable.manage',
+            'academics.dashboard.view', 'academics.timetable.view', // teachers see timetables, cannot edit or configure shifts
             'exam.dashboard.view',
             'exam.marks.entry', 'exam.marksheet.generate',
             'exam.online_exam.manage', // Teachers can manage their own online exams
@@ -118,6 +142,8 @@ class PermissionSeeder extends Seeder
             'communicate.notice.manage', 'communicate.event.manage',
             'hr.leave.apply',
             'cbc.assessment.manage', 'cbc.competency.manage', 'cbc.report.view',
+            // May raise a gate pass request for their own class only — never approve or issue.
+            'frontoffice.gatepass.view', 'frontoffice.gatepass.request',
         ]);
         
         // ACCOUNTANT
@@ -136,7 +162,21 @@ class PermissionSeeder extends Seeder
         $receptionistRole = Role::firstOrCreate(['name' => 'receptionist']);
         $receptionistRole->givePermissionTo([
             'frontoffice.dashboard.view', 'frontoffice.enquiry.manage', 'frontoffice.visitor.manage', 'frontoffice.complaint.manage', 'frontoffice.postal.manage',
+            'frontoffice.gatepass.view', 'frontoffice.gatepass.request', 'frontoffice.gatepass.manage',
+            'frontoffice.gatepass.approve', 'frontoffice.gatepass.verify',
+            'frontoffice.worker.view', 'frontoffice.worker.manage',
             'lead.pipeline.view', 'lead.enquiry.manage', 'lead.report.view',
+            'hr.leave.apply',
+        ]);
+
+        // SECURITY / GATE — the guard at the gate. Scans passes out and back in, and can
+        // see nothing else in the system. Deliberately not given `manage` or `approve`:
+        // the gate verifies an authorisation, it never issues one.
+        $securityRole = Role::firstOrCreate(['name' => 'security']);
+        $securityRole->givePermissionTo([
+            'frontoffice.gatepass.view', 'frontoffice.gatepass.verify',
+            // Read-only: the gate needs to look a worker up, never to register one.
+            'frontoffice.worker.view',
             'hr.leave.apply',
         ]);
 

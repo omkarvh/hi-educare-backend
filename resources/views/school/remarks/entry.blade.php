@@ -64,6 +64,11 @@
                         </select>
                     </div>
                 </div>
+                <div class="col-md-3">
+                    <div class="form-group mb-3">
+                        @include('school.exams.partials.enrollment_scope_filter', ['scope' => $enrollmentScope ?? 'register'])
+                    </div>
+                </div>
                 <div class="col-md-3 align-self-end">
                     <div class="form-group mb-3">
                         <button type="submit" class="btn btn-info btn-block shadow-sm"><i class="fas fa-search mr-1"></i> Search Students</button>
@@ -106,7 +111,7 @@
                             <td class="text-center align-middle">{{ $loop->iteration }}</td>
                             <td class="align-middle"><span class="badge badge-secondary shadow-sm">{{ $student->roll_no ?? '--' }}</span></td>
                             <td class="align-middle"><code>{{ $student->admission_no ?? '--' }}</code></td>
-                            <td class="font-weight-bold align-middle">{{ $student->full_name }}</td>
+                            <td class="font-weight-bold align-middle">{{ $student->full_name }}@include('school.exams.partials.enrollment_badge', ['student' => $student])</td>
 
                             @php
                             $teacherRemark = $existingRemarks->get($student->id . '-class_teacher');

@@ -39,6 +39,9 @@ class DueSlipService
                 'sec.name as section_name',
                 DB::raw('COUNT(ss.student_id) as student_count'),
             ])
+            // Aliased join, so levelOrderSql() is given the alias. MIN() because
+            // this is grouped — see docs/class-ordering-consistency-plan.md §4.1.
+            ->orderByRaw('MIN(' . SchoolClass::levelOrderSql('sc') . ')')
             ->orderBy('sc.name')
             ->orderBy('sec.name')
             ->get();

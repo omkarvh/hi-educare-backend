@@ -32,7 +32,7 @@ class StudentAttendanceController extends Controller
         $selectedDate = $request->filled('date') ? Carbon::parse($request->date) : Carbon::today();
 
         // Start building the query for the "Class" dropdown
-        $classesQuery = SchoolClass::query();
+        $classesQuery = SchoolClass::orderedByLevel();
 
         // === RESTRICTION LOGIC FOR TEACHERS ===
         if ($user->user_type === 'teacher' && $user->staff) {
@@ -43,6 +43,7 @@ class StudentAttendanceController extends Controller
         // === END OF RESTRICTION LOGIC ===
 
         $classes = $classesQuery->get();
+        $sectionDenied = null;
 
         if ($request->filled('class_id') && $request->filled('section_id')) {
             // === SECURITY CHECK FOR TEACHERS ===
@@ -50,12 +51,20 @@ class StudentAttendanceController extends Controller
             if ($user->user_type === 'teacher' && $user->staff) {
                 $teacherSectionIds = $user->staff->getAllottedSectionIds();
                 if (!$teacherSectionIds->contains($request->section_id)) {
-                    // If the selected section is not in the teacher's list, deny access.
-                    abort(403, 'You are not authorized to view attendance for this section.');
+                    // The dropdown no longer offers other people's sections, so
+                    // reaching here means a stale bookmark or a hand-edited URL.
+                    // Explain it on the page instead of throwing up a black 403
+                    // screen — the roster below is simply not loaded. The save
+                    // and clear paths still hard-abort.
+                    $sectionDenied = 'You can only mark attendance for the '
+                        . terms('section', lower: true) . ' assigned to you.';
+                    $selectedSection = null;
                 }
             }
             // === END OF SECURITY CHECK ===
+        }
 
+        if (!$sectionDenied && $request->filled('class_id') && $request->filled('section_id')) {
             $currentSession = app(\App\Services\Academic\AcademicYearService::class)->current($user->school_id);
             $enr = Student::ENROLLMENT_ALIAS;
 
@@ -79,7 +88,7 @@ class StudentAttendanceController extends Controller
                 ->keyBy('student_id');
         }
 
-        return view('school.student.attendance.index', compact('classes', 'students', 'attendances', 'selectedClass', 'selectedSection', 'selectedDate'));
+        return view('school.student.attendance.index', compact('classes', 'students', 'attendances', 'selectedClass', 'selectedSection', 'selectedDate', 'sectionDenied'));
     }
 
     /**

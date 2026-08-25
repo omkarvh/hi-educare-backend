@@ -33,12 +33,54 @@
             <span class="text-muted">Class: <strong class="text-dark">{{ optional($lead->schoolClass)->name ?? $lead->class_name ?? '—' }}</strong></span>
             <span class="text-muted">Parent: <strong class="text-dark">{{ $lead->parent_name ?? '—' }}</strong></span>
             <span class="text-muted">Phone: <strong class="text-dark">{{ $lead->phone ?? '—' }}</strong></span>
-            @php($verified = $lead->documents->where('status','verified')->count())
-            @if($verified)<span class="badge badge-success" style="font-size:.72rem"><i class="fas fa-file-check mr-1"></i>{{ $verified }} verified document(s) will be carried over</span>@endif
+            @if($conversion['documents']['verified'])<span class="badge badge-success" style="font-size:.72rem"><i class="fas fa-check-circle mr-1"></i>{{ $conversion['documents']['verified'] }} verified document(s) will be carried over</span>@endif
+            @if($conversion['carries_photo'])<span class="badge badge-info" style="font-size:.72rem"><i class="fas fa-portrait mr-1"></i>Photo will be carried over</span>@endif
         </div>
-        <p class="text-muted mb-0 mt-2" style="font-size:.78rem">Fields are pre-filled from the lead. Complete the remaining admission details (roll no., section, date of birth, gender, fees…) and confirm the admission number, then admit the student.</p>
+        <p class="text-muted mb-0 mt-2" style="font-size:.78rem">Fields are pre-filled from the lead. Complete the remaining admission details (date of birth, gender, fees…) and confirm the suggested numbers, then admit the student.</p>
     </div>
 </div>
+
+{{-- What was decided for the registrar, and what still needs a human. --}}
+@if($conversion['sibling'])
+    <div class="alert alert-info d-flex align-items-start" style="font-size:.85rem">
+        <i class="fas fa-users mt-1 mr-2"></i>
+        <div class="flex-grow-1">
+            <strong>This family may already have a parent login.</strong>
+            <div class="mt-1">{{ $conversion['sibling']['parent']->name }} ({{ $conversion['sibling']['parent']->email }})@if(!empty($conversion['sibling']['children'])) — parent of {{ implode(', ', $conversion['sibling']['children']) }}@endif.</div>
+            <div class="text-muted mt-1" style="font-size:.78rem">Matched on the mobile number. Link it only if this is the same family — linking shares one login, and the sibling's parent details overwrite what's typed here.</div>
+            <button type="button" class="btn btn-sm btn-info mt-2"
+                    id="link_sibling_btn"
+                    data-parent-id="{{ $conversion['sibling']['parent']->id }}"
+                    data-parent-label="{{ $conversion['sibling']['parent']->name }} ({{ $conversion['sibling']['parent']->email }})">
+                <i class="fas fa-link mr-1"></i> Link this admission to that account
+            </button>
+        </div>
+    </div>
+@elseif($conversion['parent_warning'])
+    <div class="alert alert-warning d-flex align-items-start" style="font-size:.85rem">
+        <i class="fas fa-exclamation-triangle mt-1 mr-2"></i>
+        <div>{{ $conversion['parent_warning'] }}</div>
+    </div>
+@endif
+
+@if($conversion['documents']['pending'])
+    <div class="alert alert-warning py-2 px-3" style="font-size:.82rem">
+        <i class="fas fa-file-alt mr-1"></i> {{ $conversion['documents']['pending'] }} document(s) are still <strong>unverified</strong> and will <strong>not</strong> be copied to the student.
+        <a href="{{ route('school.leads.show', $lead->id) }}#tab-docs" class="alert-link">Verify them first</a> if they should carry over.
+    </div>
+@endif
+
+@if(optional($lead->pipelineStage)->kind !== 'won')
+    <div class="alert alert-light border py-2 px-3" style="font-size:.82rem">
+        <i class="fas fa-info-circle mr-1 text-muted"></i> This lead is on <strong>{{ optional($lead->pipelineStage)->name ?? 'no stage' }}</strong>. Admitting the student marks it as won and closes the funnel for this applicant.
+    </div>
+@endif
+
+@if($conversion['sections']->isEmpty() && $lead->school_class_id)
+    <div class="alert alert-danger py-2 px-3" style="font-size:.82rem">
+        <i class="fas fa-exclamation-circle mr-1"></i> <strong>{{ optional($lead->schoolClass)->name }}</strong> has no @terms('section') yet — a @term('section') is required to admit. Create one under @terms('class') first.
+    </div>
+@endif
 
 @if($limitReached ?? false)
 <div class="alert alert-warning"><i class="fas fa-exclamation-triangle mr-1"></i> Your plan's active-student limit has been reached. Admitting this student may be blocked until you upgrade.</div>
@@ -120,6 +162,25 @@
             }
         });
         $('input[name="parent_type"]:checked').trigger('change');
+
+        // "Link this admission to that account" — the sibling match found by the
+        // conversion planner. One click instead of searching the parent again;
+        // deliberately NOT applied automatically (a wrong link would put this
+        // child inside another family's account).
+        $('#link_sibling_btn').on('click', function () {
+            var id = $(this).data('parent-id');
+            var label = $(this).data('parent-label');
+
+            $('#existing_parent_selector')
+                .append(new Option(label, id, true, true))
+                .trigger('change');
+
+            $('#parent_existing').prop('checked', true).trigger('change');
+            $('#v-pills-parents-tab').tab('show');
+
+            $(this).prop('disabled', true)
+                .html('<i class="fas fa-check mr-1"></i> Linked — review below');
+        });
 
         $('#copy_address_checkbox').change(function() {
             if (this.checked) {

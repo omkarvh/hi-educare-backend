@@ -96,6 +96,15 @@ class SettingsHubController extends Controller
                         })->get(),
                 ];
 
+            case 'gate_pass':
+                return [
+                    // settingsOrDefault, not settingsFor: opening a settings drawer must
+                    // not create rows as a side effect of being looked at.
+                    'gatePass' => app(\App\Services\GatePass\GatePassDefaultsService::class)
+                        ->settingsOrDefault((int) $school->id),
+                    'consentModes' => \App\Models\GatePassSetting::CONSENT_MODES,
+                ];
+
             case 'security':
                 return [
                     'isOtpFeatureEnabled' => Cache::remember('platform_setting_otp_enabled', 3600, function () {

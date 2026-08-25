@@ -3,6 +3,7 @@
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -40,9 +41,31 @@ return Application::configure(basePath: dirname(__DIR__))
                 ->prefix('api/v1')
                 ->name('api.v1.')
                 ->group(base_path('routes/api_v1.php'));
+
+            // ZKTeco/eSSL iclock (ADMS) push protocol — HOST ROOT, no `web`
+            // group (so no CSRF/session; device firmware can't carry a token).
+            // Auth is by device serial inside the controller.
+            Route::group([], base_path('routes/iclock.php'));
         }
     )
     ->withMiddleware(function (Middleware $middleware) {
+
+        // Trust the fronting proxy / CDN (Cloudflare, Hostinger LiteSpeed, any
+        // load balancer that terminates TLS). Without this, Laravel ignores the
+        // X-Forwarded-Proto header and sees SSL-terminated requests as plain
+        // http — which breaks SIGNED URLs: links are minted as https (via
+        // URL::forceScheme('https') in AppServiceProvider) but validated against
+        // http, so hash_hmac never matches and every /media/private/* signed
+        // link 403s. nginx+php-fpm sets HTTPS=on directly and hides this; shared
+        // hosting behind a proxy does not, so the header must be trusted.
+        $middleware->trustProxies(
+            at: '*',
+            headers: Request::HEADER_X_FORWARDED_FOR
+                | Request::HEADER_X_FORWARDED_HOST
+                | Request::HEADER_X_FORWARDED_PORT
+                | Request::HEADER_X_FORWARDED_PROTO
+                | Request::HEADER_X_FORWARDED_AWS_ELB
+        );
 
         // Exempt update endpoints from maintenance mode.
         // Required because the deploy pipeline calls `artisan down` to protect
@@ -85,6 +108,11 @@ return Application::configure(basePath: dirname(__DIR__))
             'root_admin'   => \App\Http\Middleware\RootAdminOnly::class,
             'demo_block'   => \App\Http\Middleware\BlockInDemoMode::class,
             'apps_tool'    => \App\Http\Middleware\CheckAppsToolAccess::class,
+
+            // Driver app. MUST be paired with auth:sanctum — on its own that
+            // only proves *a* valid token was presented, not that it belongs to
+            // a driver rather than a parent or a teacher.
+            'role.driver'  => \App\Http\Middleware\EnsureDriverToken::class,
         ]);
 
         // Your existing 'school' group
@@ -105,6 +133,52 @@ return Application::configure(basePath: dirname(__DIR__))
         // compatibility with web-initiated scheduler runs on Windows/WAMP.
     })
     ->withExceptions(function (Exceptions $exceptions) {
+
+        // DIAGNOSTIC (debug builds only): explain WHY a signed link was rejected.
+        // "403 Invalid signature" has three very different causes and the stock
+        // page names none of them. This logs the one fact that separates them:
+        // whether the PATH+QUERY still hashes correctly (relative signature).
+        //
+        //   valid_relative = true  -> query is intact; the SCHEME or HOST Laravel
+        //                             saw differs from the one it minted with
+        //                             (proxy / APP_URL / forceScheme problem).
+        //   valid_relative = false + expires already past -> the link simply aged
+        //                             out (links are baked into the page HTML and
+        //                             live media.private_ttl minutes, default 30).
+        //   valid_relative = false + expires still future -> the QUERY STRING was
+        //                             altered in transit (CDN/image optimiser/
+        //                             cache stripping or rewriting it).
+        //
+        // Registered as renderable, not reportable: InvalidSignatureException
+        // extends HttpException, which Laravel's internal don't-report list
+        // swallows, so a reportable callback would never fire. Returning null
+        // keeps the normal 403 page.
+        $exceptions->renderable(function (\Illuminate\Routing\Exceptions\InvalidSignatureException $e, $request) {
+            if (! config('app.debug')) {
+                return null;
+            }
+
+            $expires = $request->query('expires');
+
+            \Illuminate\Support\Facades\Log::warning('Signed URL rejected', [
+                'full_url'         => $request->fullUrl(),
+                'scheme'           => $request->getScheme(),
+                'host'             => $request->getHost(),
+                'query_keys'       => array_keys($request->query()),
+                'has_signature'    => $request->query('signature') !== null,
+                'expires'          => $expires,
+                'expired'          => $expires !== null && (int) $expires < time(),
+                'valid_relative'   => \Illuminate\Support\Facades\URL::hasValidRelativeSignature($request),
+                'app_url'          => config('app.url'),
+                'x_forwarded_proto' => $request->header('X-Forwarded-Proto'),
+                'x_forwarded_host'  => $request->header('X-Forwarded-Host'),
+                'server_https'     => $_SERVER['HTTPS'] ?? null,
+                'sec_fetch_dest'   => $request->header('Sec-Fetch-Dest'),
+                'user_agent'       => $request->userAgent(),
+            ]);
+
+            return null;
+        });
 
         // SMTP transport failures ("Connection could not be established with
         // host ...") are an INFRASTRUCTURE condition, not an application bug.

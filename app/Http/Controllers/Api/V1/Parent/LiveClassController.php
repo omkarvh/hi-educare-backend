@@ -4,21 +4,22 @@ namespace App\Http\Controllers\Api\V1\Parent;
 
 use App\Http\Controllers\Controller;
 use App\Models\LiveClass;
-use App\Models\Student;
+use App\Traits\AuthorizesParentStudent;
 use Illuminate\Http\Request;
 use Carbon\Carbon;
 
 class LiveClassController extends Controller
 {
+    use AuthorizesParentStudent;
+
     /**
      * Get live classes for the active student's current class and section.
      */
     public function index(Request $request)
     {
         $request->validate(['student_id' => 'required|exists:students,id']);
-        $studentId = $request->input('student_id');
 
-        $student = Student::with('currentSession')->findOrFail($studentId);
+        $student = $this->authorizeStudent($request, ['currentSession']);
         if (!$student->currentSession) {
             return response()->json(['error' => 'No active session found for this student.'], 422);
         }

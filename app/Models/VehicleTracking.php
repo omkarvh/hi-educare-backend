@@ -24,6 +24,7 @@ class VehicleTracking extends Model
      */
     protected $fillable = [
         'vehicle_id',
+        'vehicle_trip_id',
         'latitude',
         'longitude',
         'speed',

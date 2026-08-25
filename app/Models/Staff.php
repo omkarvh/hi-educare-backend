@@ -151,7 +151,12 @@ class Staff extends Model implements \OwenIt\Auditing\Contracts\Auditable
      */
     public function customFieldValues(): HasMany
     {
-        return $this->hasMany(CustomFieldValue::class, 'record_id');
+        // record_id is shared with students, so the type filter is not optional —
+        // without it a staff member inherits the answers of the student with the
+        // same id. Writers must pass record_type explicitly: a relation `where`
+        // constrains the query but is not applied to models created through it.
+        return $this->hasMany(CustomFieldValue::class, 'record_id')
+            ->where('custom_field_values.record_type', CustomFieldValue::TYPE_STAFF);
     }
 
     // ADD THESE NEW RELATIONSHIPS
@@ -235,21 +240,146 @@ class Staff extends Model implements \OwenIt\Auditing\Contracts\Auditable
         $timetabledSections = Timetable::where('staff_id', $this->id)
             ->pluck('section_id');
 
-        // 2. Get sections from classes where this staff is the class-level coordinator
+        // 2 + 3. Sections this staff member supervises as class coordinator or
+        // section in-charge.
+        return $timetabledSections
+            ->merge($this->getSupervisedSectionIds())
+            ->unique()
+            ->values();
+    }
+
+    /**
+     * Sections this staff member is *responsible for* rather than merely teaches
+     * in: the ones they head as class coordinator (`school_classes.coordinator_id`)
+     * or as section in-charge (`sections.coordinator_id`).
+     *
+     * Kept separate from `getAllottedSectionIds()` because supervision is a
+     * stronger claim than a timetable period. Anything that scopes by "the
+     * subject I teach" — marks entry, assessments — must widen to *every*
+     * subject of a supervised section, otherwise a section in-charge with no
+     * period of their own is filtered down to an empty dropdown. That was the
+     * whole reason section in-charges appeared to have no authority: only this
+     * signal identified them, and almost nothing read it.
+     *
+     * @return \Illuminate\Support\Collection<int, int>
+     */
+    public function getSupervisedSectionIds(): Collection
+    {
         $coordinatedClasses = SchoolClass::where('coordinator_id', $this->id)
             ->pluck('id');
 
-        $classCoordinatedSections = Section::whereIn('school_class_id', $coordinatedClasses)
-            ->pluck('id');
+        $classCoordinatedSections = $coordinatedClasses->isEmpty()
+            ? collect()
+            : Section::whereIn('school_class_id', $coordinatedClasses)->pluck('id');
 
-        // 3. Get sections where this staff is the section-level coordinator / in-charge
         $sectionCoordinatedSections = Section::where('coordinator_id', $this->id)
             ->pluck('id');
 
-        return $timetabledSections
-            ->merge($classCoordinatedSections)
+        return $classCoordinatedSections
             ->merge($sectionCoordinatedSections)
-            ->unique();
+            ->unique()
+            ->values();
+    }
+
+    /**
+     * Class IDs this staff member supervises, derived from supervised sections.
+     *
+     * @return \Illuminate\Support\Collection<int, int>
+     */
+    public function getSupervisedClassIds(): Collection
+    {
+        $sectionIds = $this->getSupervisedSectionIds();
+
+        if ($sectionIds->isEmpty()) {
+            return collect();
+        }
+
+        return Section::whereIn('id', $sectionIds)
+            ->pluck('school_class_id')
+            ->unique()
+            ->values();
+    }
+
+    /**
+     * Every section this staff member is attached to by ANY route: a timetable
+     * period, a `section_subject_staff` subject assignment, or a post held as
+     * class coordinator / section in-charge.
+     *
+     * Note `getAllottedSectionIds()` deliberately does NOT include the subject
+     * pivot — it means "actively teaching or responsible", which is the right
+     * gate for taking attendance. Use this wider one where mere attachment is
+     * enough (chat, CCTV, marks eligibility).
+     *
+     * @return \Illuminate\Support\Collection<int, int>
+     */
+    public function getRelatedSectionIds(): Collection
+    {
+        return \Illuminate\Support\Facades\DB::table('section_subject_staff')
+            ->where('staff_id', $this->id)
+            ->pluck('section_id')
+            ->merge($this->getAllottedSectionIds())
+            ->unique()
+            ->values();
+    }
+
+    /**
+     * Class IDs derived from {@see getRelatedSectionIds()}.
+     *
+     * @return \Illuminate\Support\Collection<int, int>
+     */
+    public function getRelatedClassIds(): Collection
+    {
+        $sectionIds = $this->getRelatedSectionIds();
+
+        if ($sectionIds->isEmpty()) {
+            return collect();
+        }
+
+        return Section::whereIn('id', $sectionIds)
+            ->pluck('school_class_id')
+            ->unique()
+            ->values();
+    }
+
+    /**
+     * Section IDs this staff member may enter marks / assessments for: the
+     * sections they teach a subject in, are timetabled into, or supervise.
+     *
+     * @return \Illuminate\Support\Collection<int, int>
+     */
+    public function getGradableSectionIds(): Collection
+    {
+        return $this->getRelatedSectionIds();
+    }
+
+    /**
+     * Subject IDs this staff member may enter marks for **in a given section**.
+     *
+     * A subject teacher gets their own subjects. A class coordinator or section
+     * in-charge gets every subject taught in that section, because marks entry
+     * for the section is part of the job. Returns null to mean "no restriction"
+     * so callers can skip the filter entirely rather than build an IN () list.
+     *
+     * @return \Illuminate\Support\Collection<int, int>|null
+     */
+    public function getGradableSubjectIdsForSection(int $sectionId): ?Collection
+    {
+        if ($this->getSupervisedSectionIds()->contains($sectionId)) {
+            return null; // supervises the section — every subject is in scope
+        }
+
+        return \Illuminate\Support\Facades\DB::table('section_subject_staff')
+            ->where('staff_id', $this->id)
+            ->where('section_id', $sectionId)
+            ->pluck('subject_id')
+            ->merge(
+                Timetable::where('staff_id', $this->id)
+                    ->where('section_id', $sectionId)
+                    ->pluck('subject_id')
+            )
+            ->filter()
+            ->unique()
+            ->values();
     }
 
     /**

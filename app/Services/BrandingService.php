@@ -20,15 +20,28 @@ use Illuminate\Support\Facades\Storage;
  * plan.md §0 N1/N4) — it must never 500 the endpoint or blank the app.
  *
  * Layering (per-key merge, low → high precedence):
- *   1. hardDefaults()  — PHP constants, can never be empty (mirror of the apps'
- *                        Dart `Branding.fallback()`).
- *   2. platformBrand() — Setting table keys, each value re-validated on read.
- *   3. schoolOverride()— schools.branding JSON (nullable, possibly partial/corrupt).
+ *   1. hardDefaultsFor()    — PHP constants, can never be empty (mirror of the
+ *                             apps' Dart `Branding.fallback()`); per-app values
+ *                             come from config/app_branding.php `defaults`.
+ *   2. platformBrand()      — shared Setting keys, each value re-validated on read.
+ *   3. platformAppOverlay() — per-app `brand_{app}_*` Setting keys.
+ *   4. schoolOverride()     — schools.branding JSON (nullable, possibly partial).
+ *   5. schoolAppOverlay()   — schools.branding['apps'][{app}].
+ *
+ * Layers 3 and 5 are the per-app dimension (see docs/per-app-branding-plan.md).
+ * Every layer is optional and merged PER KEY, so a school can override just the
+ * staff app's accent and inherit everything else. With no overlay rows the
+ * resolved payload is byte-identical to the pre-per-app behaviour, which is what
+ * keeps existing installs and already-shipped app binaries unchanged.
+ *
+ * $app is ALWAYS optional and always normalized through appKey(): an unknown or
+ * missing app resolves the shared base brand rather than failing, because app
+ * builds in the field predate the `?app=` parameter.
  */
 class BrandingService
 {
     /** Bump when the payload shape changes; apps tolerate unknown future versions. */
-    public const SCHEMA_VERSION = 2; // v2: + terminology_enabled / terms (academic wording)
+    public const SCHEMA_VERSION = 3; // v3: + per-app resolution (`app` echo)
 
     private const CACHE_TTL = 3600;
 
@@ -46,72 +59,186 @@ class BrandingService
     ];
 
     // =========================================================================
+    // App registry
+    // =========================================================================
+
+    /**
+     * The registered app keys (parent/staff/driver). Reads config so a fourth
+     * app is one array entry. Total — a missing/corrupt config yields [], which
+     * degrades the whole feature to the shared base brand.
+     *
+     * @return list<string>
+     */
+    public static function appKeys(): array
+    {
+        $apps = config('app_branding.apps');
+
+        return is_array($apps) ? array_keys($apps) : [];
+    }
+
+    /**
+     * Normalize an incoming app key: a registered key, or null for "no app"
+     * (the shared base brand). NEVER throws and never rejects — an unknown app
+     * must degrade, not 4xx, because branding is presentation-only and old app
+     * builds send nothing at all.
+     */
+    public static function appKey(?string $app): ?string
+    {
+        if (!is_string($app)) {
+            return null;
+        }
+
+        $app = strtolower(trim($app));
+
+        return $app !== '' && in_array($app, self::appKeys(), true) ? $app : null;
+    }
+
+    /** Registry entry for an app, or [] when unknown. @return array<string, mixed> */
+    public static function appConfig(?string $app): array
+    {
+        $app = self::appKey($app);
+        $cfg = $app !== null ? config('app_branding.apps.' . $app) : null;
+
+        return is_array($cfg) ? $cfg : [];
+    }
+
+    /**
+     * The colour tokens an app actually consumes. Drives the admin UI and
+     * validation only — the payload always carries the full set (see
+     * buildPayload) so the Dart models never see a hole.
+     *
+     * @return list<string>
+     */
+    public static function tokensFor(?string $app): array
+    {
+        $tokens = self::appConfig($app)['tokens'] ?? null;
+
+        if (!is_array($tokens)) {
+            return self::COLOR_KEYS;
+        }
+
+        // Intersect so a typo in config can never introduce an unknown token.
+        return array_values(array_intersect(self::COLOR_KEYS, $tokens));
+    }
+
+    // =========================================================================
     // Public API
     // =========================================================================
 
     /**
-     * Cached resolve. Key is per-scope; falls through to a live resolve if the
-     * cache layer itself errors. Always returns a complete payload.
+     * Cached resolve. Key is per-scope AND per-app; falls through to a live
+     * resolve if the cache layer itself errors. Always returns a complete
+     * payload.
      */
-    public function resolveCached(?School $school): array
+    public function resolveCached(?School $school, ?string $app = null): array
     {
-        $key = $school ? 'branding:school:' . $school->getKey() : 'branding:platform';
+        $app = self::appKey($app);
+        $key = $this->cacheKey($school?->getKey(), $app);
 
         try {
-            return Cache::remember($key, self::CACHE_TTL, fn () => $this->resolve($school));
+            return Cache::remember($key, self::CACHE_TTL, fn () => $this->resolve($school, $app));
         } catch (\Throwable $e) {
             Log::warning('BrandingService: cache layer failed, resolving live', ['error' => $e->getMessage()]);
-            return $this->resolve($school);
+            return $this->resolve($school, $app);
         }
     }
 
     /**
-     * Resolve the full payload: hardDefaults <- platform <- school (per-key),
-     * then derive light/dark/on-colors. Total — on any internal failure returns
-     * the hard-default payload so the response is always complete and valid.
+     * Resolve the full payload through the five layers (per-key merge), then
+     * derive light/dark/on-colors. Total — on any internal failure returns the
+     * hard-default payload so the response is always complete and valid.
      */
-    public function resolve(?School $school): array
+    public function resolve(?School $school, ?string $app = null): array
     {
+        $app = self::appKey($app);
+
         try {
-            $platform = $this->platformBrand();
-            $override = $this->schoolOverride($school);
+            $platform     = $this->platformBrand();
+            $platformApp  = $this->platformAppOverlay($app);
+            $override     = $this->schoolOverride($school);
+            $overrideApp  = $this->schoolAppOverlay($school, $app);
 
-            $appName  = $override['app_name']  ?? $platform['app_name'];
-            $logoPath = $override['logo_path'] ?? $platform['logo_path'];
-            $colors   = array_merge($platform['colors'], $override['colors'] ?? []);
+            // Later layers win per key; a blank value never reaches here because
+            // each layer omits the keys it has nothing to say about.
+            $appName = $overrideApp['app_name']
+                ?? $override['app_name']
+                ?? $platformApp['app_name']
+                ?? $platform['app_name'];
 
-            return $this->buildPayload($appName, $logoPath, $colors, $school);
+            $logoPath = $overrideApp['logo_path']
+                ?? $override['logo_path']
+                ?? $platformApp['logo_path']
+                ?? $platform['logo_path'];
+
+            $colors = array_merge(
+                $platform['colors'],
+                $platformApp['colors'] ?? [],
+                $override['colors'] ?? [],
+                $overrideApp['colors'] ?? [],
+            );
+
+            return $this->buildPayload($appName, $logoPath, $colors, $school, $app);
         } catch (\Throwable $e) {
             Log::error('BrandingService: resolve failed, serving hard defaults', ['error' => $e->getMessage()]);
-            $d = $this->hardDefaults();
-            return $this->buildPayload($d['app_name'], $d['logo_path'], $d['colors'], $school);
+            $d = $this->hardDefaultsFor($app);
+            return $this->buildPayload($d['app_name'], $d['logo_path'], $d['colors'], $school, $app);
         }
     }
 
-    /** Flush every branding cache. Call from any platform-level branding save. */
+    /**
+     * Flush every branding cache — every app variant of every scope. Call from
+     * any platform-level branding save.
+     *
+     * Missing one variant here is the classic per-app bug: the flushed variant
+     * refreshes while the others serve the old brand for up to an hour.
+     */
     public function flushAll(): void
     {
-        Cache::forget('branding:platform');
+        $this->forgetScope(null);
+
         try {
             School::query()->select('id')->pluck('id')
-                ->each(fn ($id) => Cache::forget('branding:school:' . $id));
+                ->each(fn ($id) => $this->forgetScope($id));
         } catch (\Throwable $e) {
             Log::warning('BrandingService: flushAll could not enumerate schools', ['error' => $e->getMessage()]);
         }
     }
 
-    /** Flush a single school's branding cache. Call from a per-school save. */
+    /** Flush one school's branding cache (all app variants). */
     public function flushSchool(int|string $schoolId): void
     {
-        Cache::forget('branding:school:' . $schoolId);
-        Cache::forget('branding:platform'); // platform name/logo may show pre-login; cheap to refresh
+        $this->forgetScope($schoolId);
+        $this->forgetScope(null); // platform name/logo may show pre-login; cheap to refresh
+    }
+
+    /**
+     * Cache key for a (scope, app) pair. The app segment is what stops the first
+     * app to fetch from poisoning the other two — see docs/per-app-branding-plan
+     * §3.5. The base scope keeps its historical key so an in-flight cache from
+     * before this change stays addressable.
+     */
+    private function cacheKey(int|string|null $schoolId, ?string $app): string
+    {
+        $scope = $schoolId !== null ? 'school:' . $schoolId : 'platform';
+
+        return $app === null ? "branding:{$scope}" : "branding:{$app}:{$scope}";
+    }
+
+    /** Forget the base key plus every per-app variant for one scope. */
+    private function forgetScope(int|string|null $schoolId): void
+    {
+        Cache::forget($this->cacheKey($schoolId, null));
+
+        foreach (self::appKeys() as $app) {
+            Cache::forget($this->cacheKey($schoolId, $app));
+        }
     }
 
     // =========================================================================
     // Layers
     // =========================================================================
 
-    /** Layer 1 — hard defaults. Mirror of the Flutter apps' Branding.fallback(). */
+    /** Layer 1 — shared hard defaults. Mirror of the Flutter apps' Branding.fallback(). */
     public function hardDefaults(): array
     {
         return [
@@ -124,6 +251,28 @@ class BrandingService
                 'accent'    => '#F37021',
             ],
         ];
+    }
+
+    /**
+     * Layer 1, per app — the shared hard defaults with this app's shipped values
+     * laid over them (config `defaults`), mirroring that app's Dart
+     * `Branding.fallback()`. The driver app's teal accent is the reason this
+     * exists: its shipped identity differs from the shared palette.
+     *
+     * Only ever reached when every configured layer above it is empty or the
+     * resolve threw — it is the completeness backstop, not a routine layer.
+     */
+    public function hardDefaultsFor(?string $app): array
+    {
+        $base = $this->hardDefaults();
+
+        foreach ((array) (self::appConfig($app)['defaults'] ?? []) as $token => $hex) {
+            if (in_array($token, self::COLOR_KEYS, true) && ($clean = $this->sanitizeHex($hex))) {
+                $base['colors'][$token] = $clean;
+            }
+        }
+
+        return $base;
     }
 
     /** Layer 2 — platform brand from Setting table; every value re-validated. */
@@ -157,7 +306,59 @@ class BrandingService
         }
     }
 
-    /** Layer 3 — per-school override. Returns [] for "no/invalid override". */
+    /**
+     * Layer 3 — platform per-app overlay from `brand_{app}_*` Setting keys.
+     * Returns [] for "no app" or "nothing configured"; only keys that are
+     * actually set are returned, so a blank field inherits.
+     */
+    public function platformAppOverlay(?string $app): array
+    {
+        $app = self::appKey($app);
+        if ($app === null) {
+            return [];
+        }
+
+        try {
+            $prefix = 'brand_' . $app . '_';
+            $keys   = array_merge(
+                [$prefix . 'app_name', $prefix . 'app_logo'],
+                array_map(fn ($c) => $prefix . $c, self::COLOR_KEYS),
+            );
+            $settings = Setting::whereIn('key', $keys)->pluck('value', 'key');
+
+            $out = [];
+
+            $name = $this->cleanName((string) ($settings[$prefix . 'app_name'] ?? ''));
+            if ($name !== '') {
+                $out['app_name'] = $name;
+            }
+
+            $logo = trim((string) ($settings[$prefix . 'app_logo'] ?? ''));
+            if ($logo !== '') {
+                $out['logo_path'] = $logo;
+            }
+
+            $colors = [];
+            foreach (self::COLOR_KEYS as $c) {
+                if ($hex = $this->sanitizeHex($settings[$prefix . $c] ?? null)) {
+                    $colors[$c] = $hex;
+                }
+            }
+            if ($colors !== []) {
+                $out['colors'] = $colors;
+            }
+
+            return $out;
+        } catch (\Throwable $e) {
+            Log::warning('BrandingService: platform app overlay read failed', [
+                'app'   => $app,
+                'error' => $e->getMessage(),
+            ]);
+            return [];
+        }
+    }
+
+    /** Layer 4 — per-school override. Returns [] for "no/invalid override". */
     public function schoolOverride(?School $school): array
     {
         if (!$school) {
@@ -166,37 +367,8 @@ class BrandingService
 
         try {
             $b = $school->branding; // 'array' cast; null when unset
-            if (!is_array($b)) {
-                return [];
-            }
 
-            $out = [];
-
-            if (!empty($b['app_name']) && is_string($b['app_name'])) {
-                $name = $this->cleanName($b['app_name']);
-                if ($name !== '') {
-                    $out['app_name'] = $name;
-                }
-            }
-
-            if (!empty($b['logo_override']) && is_string($b['logo_override'])) {
-                $out['logo_path'] = trim($b['logo_override']);
-            }
-
-            $colors = [];
-            $bc = $b['colors'] ?? [];
-            if (is_array($bc)) {
-                foreach (self::COLOR_KEYS as $c) {
-                    if ($hex = $this->sanitizeHex($bc[$c] ?? null)) {
-                        $colors[$c] = $hex;
-                    }
-                }
-            }
-            if ($colors !== []) {
-                $out['colors'] = $colors;
-            }
-
-            return $out;
+            return is_array($b) ? $this->normalizeOverride($b) : [];
         } catch (\Throwable $e) {
             Log::warning('BrandingService: school override decode failed', [
                 'school_id' => $school->getKey(),
@@ -206,14 +378,81 @@ class BrandingService
         }
     }
 
+    /**
+     * Layer 5 — per-school, per-app overlay from schools.branding['apps'][$app].
+     *
+     * Same shape as the base block, so it goes through the same normalizer. The
+     * `apps` block is a sibling of `terms` (academic wording) inside the shared
+     * `schools.branding` column — every writer must merge, never assign.
+     */
+    public function schoolAppOverlay(?School $school, ?string $app): array
+    {
+        $app = self::appKey($app);
+        if (!$school || $app === null) {
+            return [];
+        }
+
+        try {
+            $b = $school->branding;
+            $block = is_array($b) ? ($b['apps'][$app] ?? null) : null;
+
+            return is_array($block) ? $this->normalizeOverride($block) : [];
+        } catch (\Throwable $e) {
+            Log::warning('BrandingService: school app overlay decode failed', [
+                'school_id' => $school->getKey(),
+                'app'       => $app,
+                'error'     => $e->getMessage(),
+            ]);
+            return [];
+        }
+    }
+
+    /**
+     * Validate one raw override block (base or per-app) into the internal shape.
+     * Omits every key it has nothing valid to say about — that omission IS the
+     * inheritance mechanism.
+     *
+     * @param array<string, mixed> $b
+     */
+    private function normalizeOverride(array $b): array
+    {
+        $out = [];
+
+        if (!empty($b['app_name']) && is_string($b['app_name'])) {
+            $name = $this->cleanName($b['app_name']);
+            if ($name !== '') {
+                $out['app_name'] = $name;
+            }
+        }
+
+        if (!empty($b['logo_override']) && is_string($b['logo_override'])) {
+            $out['logo_path'] = trim($b['logo_override']);
+        }
+
+        $colors = [];
+        $bc = $b['colors'] ?? [];
+        if (is_array($bc)) {
+            foreach (self::COLOR_KEYS as $c) {
+                if ($hex = $this->sanitizeHex($bc[$c] ?? null)) {
+                    $colors[$c] = $hex;
+                }
+            }
+        }
+        if ($colors !== []) {
+            $out['colors'] = $colors;
+        }
+
+        return $out;
+    }
+
     // =========================================================================
     // Assembly + derivation
     // =========================================================================
 
     /** Final payload: completeness-guarded colors + derived shades + on-colors. */
-    private function buildPayload(string $appName, ?string $logoPath, array $colors, ?School $school = null): array
+    private function buildPayload(string $appName, ?string $logoPath, array $colors, ?School $school = null, ?string $app = null): array
     {
-        $fallback = $this->hardDefaults()['colors'];
+        $fallback = $this->hardDefaultsFor($app)['colors'];
 
         // N1 completeness guard: every required color present & valid, else default.
         foreach (self::COLOR_KEYS as $c) {
@@ -226,7 +465,8 @@ class BrandingService
 
         return [
             'schema_version'           => self::SCHEMA_VERSION,
-            'branding_dynamic_enabled' => $this->flagEnabled(),
+            'app'                      => $app,
+            'branding_dynamic_enabled' => $this->flagEnabled($app),
             'app_name'                 => $appName !== '' ? $appName : $this->hardDefaults()['app_name'],
             'logo_url'                 => $this->toLogoUrl($logoPath),
             'colors'                   => [
@@ -272,11 +512,33 @@ class BrandingService
         }
     }
 
-    /** Master feature flag (defaults OFF). Apps keep hardcoded theme when false. */
-    private function flagEnabled(): bool
+    /**
+     * Effective feature flag for this app:
+     *
+     *     branding_dynamic_enabled AND brand_{app}_enabled
+     *
+     * The global switch stays the master kill switch (defaults OFF); the per-app
+     * switch defaults ON (a missing row means "not opted out"), so adding the
+     * per-app dimension cannot silently disable anything. Apps keep their
+     * hardcoded theme when this is false.
+     */
+    private function flagEnabled(?string $app = null): bool
     {
         try {
-            return (string) Setting::where('key', 'branding_dynamic_enabled')->value('value') === '1';
+            $app     = self::appKey($app);
+            $appFlag = $app !== null ? 'brand_' . $app . '_enabled' : null;
+
+            $values = Setting::whereIn('key', array_filter(['branding_dynamic_enabled', $appFlag]))
+                ->pluck('value', 'key');
+
+            if ((string) ($values['branding_dynamic_enabled'] ?? '') !== '1') {
+                return false;
+            }
+
+            // Missing row = enabled; only an explicit '0' opts the app out.
+            return $appFlag === null
+                || !array_key_exists($appFlag, $values->all())
+                || (string) $values[$appFlag] !== '0';
         } catch (\Throwable $e) {
             return false;
         }

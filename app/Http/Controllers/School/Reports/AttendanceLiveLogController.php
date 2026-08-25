@@ -33,7 +33,7 @@ class AttendanceLiveLogController extends Controller
             ->get();
 
         $classes = SchoolClass::where('school_id', $schoolId)
-            ->orderBy('name')
+            ->orderedByLevel()
             ->get(['id', 'name']);
 
         return view('school.reports.attendance.live_log', compact('devices', 'classes'));

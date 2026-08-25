@@ -10,7 +10,13 @@
             <label for="school_class_id">@term('class')</label>
             <select name="school_class_id" id="school_class_id" class="form-control" required>
                 <option value="">Select @term('class')</option>
-                @foreach(App\Models\SchoolClass::all() as $class)
+                {{-- NOTE: this component has no callers (the homework screens render
+                     school.study-center.homework._form instead), so there is no
+                     controller to move this query into. Ordering is corrected in
+                     place so the file is not a landmine if it is ever wired up;
+                     if it is adopted, pass $classes in as a prop instead.
+                     See docs/class-ordering-consistency-plan.md. --}}
+                @foreach(App\Models\SchoolClass::orderedByLevel()->get() as $class)
                     <option value="{{ $class->id }}" @selected(old('school_class_id', $homework->school_class_id ?? '') == $class->id)>{{ $class->name }}</option>
                 @endforeach
             </select>

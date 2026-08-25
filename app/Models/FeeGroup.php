@@ -10,7 +10,12 @@ class FeeGroup extends Model
 {
     use HasFactory, BelongsToSchool;
 
-    protected $fillable = ['name', 'description'];
+    // school_id is assignable so callers outside a web request (queued imports,
+    // console commands) can set it explicitly — BelongsToSchool's fallback reads
+    // the authenticated user, which does not exist there. Every controller writes
+    // through an explicit $request->only() whitelist, so this adds no
+    // mass-assignment surface.
+    protected $fillable = ['school_id', 'name', 'description'];
 
     public function feeTypes()
     {

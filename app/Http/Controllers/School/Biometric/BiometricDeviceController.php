@@ -41,11 +41,19 @@ class BiometricDeviceController extends Controller
             'direction' => 'required|in:in,out,auto',
             'status' => 'required|in:active,inactive',
             'push_mode' => 'nullable|in:agent,push,camera',
+            'brand' => 'nullable|string|max:40',
             'is_attendance' => 'nullable|boolean',
             'is_monitoring' => 'nullable|boolean',
         ]);
 
         $pushMode = $request->input('push_mode', 'agent');
+        $protocol = $this->resolveProtocol($pushMode, $request->input('brand'));
+
+        // ADMS (iclock) devices are identified purely by serial number, so it is
+        // mandatory for them — without it we can't match their inbound requests.
+        if ($protocol === 'iclock' && !$request->filled('serial_number')) {
+            return back()->withInput()->with('error', 'Serial Number is required for ZKTeco/eSSL/Realtime (ADMS) devices — it is how the device authenticates.');
+        }
 
         $device = BiometricDevice::create([
             'school_id' => Auth::user()->school_id,
@@ -56,11 +64,20 @@ class BiometricDeviceController extends Controller
             'direction' => $request->direction,
             'status' => $request->status,
             'push_mode' => $pushMode,
+            'protocol' => $protocol,
+            'brand' => $request->input('brand'),
             'is_attendance' => $request->boolean('is_attendance', true),
             'is_monitoring' => $request->boolean('is_monitoring', false),
         ]);
 
-        // Auto-generate API token for push-mode devices
+        // iclock/ADMS devices authenticate by serial — no token needed. Send the
+        // admin straight to the control panel where the ADMS setup guide lives.
+        if ($protocol === 'iclock') {
+            return redirect()->route('school.biometric.devices.control_panel', $device->id)
+                ->with('success', 'ADMS device added. Configure its Cloud Server using the guide below — it will come online within a minute.');
+        }
+
+        // JSON-webhook devices authenticate by token.
         if ($pushMode === 'push') {
             $device->generateApiToken();
             return redirect()->route('school.biometric.devices.edit', $device->id)
@@ -80,6 +97,28 @@ class BiometricDeviceController extends Controller
     public function show(string $id)
     {
         //
+    }
+
+    /**
+     * Map (push_mode, brand) → wire protocol using the brand catalog.
+     * Falls back sanely when no brand is chosen.
+     */
+    private function resolveProtocol(string $pushMode, ?string $brand): string
+    {
+        if ($pushMode === 'camera') {
+            return 'camera';
+        }
+        if ($pushMode === 'agent') {
+            return 'agent';
+        }
+
+        // Cloud push: the brand decides iclock vs json_push.
+        $brands = config('biometric_devices.brands', []);
+        if ($brand && isset($brands[$brand]['protocol'])) {
+            return $brands[$brand]['protocol'];
+        }
+
+        return 'json_push';
     }
 
     /**
@@ -107,16 +146,23 @@ class BiometricDeviceController extends Controller
             'direction' => 'required|in:in,out,auto',
             'status' => 'required|in:active,inactive',
             'push_mode' => 'nullable|in:agent,push,camera',
+            'brand' => 'nullable|string|max:40',
+            'allowed_ips' => 'nullable|string|max:1000',
             'is_attendance' => 'nullable|boolean',
             'is_monitoring' => 'nullable|boolean',
         ]);
 
+        $pushMode = $request->input('push_mode', $device->push_mode);
+        $brand = $request->input('brand', $device->brand);
+
         $device->update(array_merge(
             $request->only([
-                'name', 'ip_address', 'port', 'serial_number',
+                'name', 'ip_address', 'port', 'serial_number', 'allowed_ips',
                 'direction', 'status', 'push_mode',
             ]),
             [
+                'brand' => $brand,
+                'protocol' => $this->resolveProtocol($pushMode, $brand),
                 'is_attendance' => $request->boolean('is_attendance', $device->is_attendance),
                 'is_monitoring' => $request->boolean('is_monitoring', $device->is_monitoring),
             ]
@@ -173,17 +219,145 @@ class BiometricDeviceController extends Controller
     {
         $devices = BiometricDevice::where('school_id', Auth::user()->school_id)->get();
 
-        $query = \App\Models\School\BiometricLog::where('school_id', Auth::user()->school_id)
-            ->with(['device', 'user']); // Assuming user relation exists or we just show user_id
+        $schoolId = Auth::user()->school_id;
 
-        if ($request->has('device_id')) {
+        // NOTE: no `user` relation here — BiometricLog has never had one, and
+        // eager-loading it threw RelationNotFoundException on every page load.
+        $query = \App\Models\School\BiometricLog::where('school_id', $schoolId)->with('device');
+
+        if ($request->filled('device_id')) {
             $query->where('biometric_device_id', $request->device_id);
         }
+        if ($request->filled('from')) {
+            $query->whereDate('timestamp', '>=', $request->from);
+        }
+        if ($request->filled('to')) {
+            $query->whereDate('timestamp', '<=', $request->to);
+        }
+        if ($request->filled('status') && in_array($request->status, ['0', '1'], true)) {
+            $query->where('status', (int) $request->status);
+        }
+        if ($request->filled('q')) {
+            // Searching by person means searching the device IDs that resolve to
+            // them — the punch itself only carries a number.
+            $term = trim($request->q);
+            $bioIds = $this->biometricIdsMatchingName($term, $schoolId);
 
-        $logs = $query->latest('timestamp')->paginate(50);
-        $deviceId = $request->get('device_id'); // Keep deviceId for view if needed
+            $query->where(function ($w) use ($term, $bioIds) {
+                $w->where('user_id', 'like', "%{$term}%");
+                if ($bioIds->isNotEmpty()) {
+                    $w->orWhereIn('user_id', $bioIds->all());
+                }
+            });
+        }
 
-        return view('school.biometric.logs.index', compact('logs', 'devices', 'deviceId'));
+        // Headline numbers for the filtered set, as cheap aggregates.
+        $stats = [
+            'total' => (clone $query)->count(),
+            'check_in' => (clone $query)->where('status', 0)->count(),
+            'check_out' => (clone $query)->where('status', 1)->count(),
+            'devices' => (clone $query)->distinct()->count('biometric_device_id'),
+        ];
+
+        $logs = $query->latest('timestamp')->paginate(50)->withQueryString();
+        $deviceId = $request->query('device_id'); // ->get() is deprecated in symfony 7.4
+
+        $people = $this->resolvePeopleForLogs($logs->getCollection(), $schoolId);
+
+        return view('school.biometric.logs.index', compact('logs', 'devices', 'deviceId', 'people', 'stats'));
+    }
+
+    /**
+     * Device-side biometric IDs belonging to anyone whose name matches $term:
+     * the device-user mapping table first, then students/staff carrying a
+     * biometric_id directly.
+     */
+    private function biometricIdsMatchingName(string $term, int $schoolId)
+    {
+        $ids = \App\Models\School\BiometricDeviceUser::where('name', 'like', "%{$term}%")
+            ->pluck('biometric_id');
+
+        $ids = $ids->merge(
+            \App\Models\Student::where('school_id', $schoolId)
+                ->whereNotNull('biometric_id')
+                ->where(fn ($w) => $w->where('first_name', 'like', "%{$term}%")
+                    ->orWhere('last_name', 'like', "%{$term}%"))
+                ->pluck('biometric_id')
+        );
+
+        $ids = $ids->merge(
+            \App\Models\Staff::where('school_id', $schoolId)
+                ->whereNotNull('biometric_id')
+                ->whereHas('user', fn ($u) => $u->where('name', 'like', "%{$term}%"))
+                ->pluck('biometric_id')
+        );
+
+        return $ids->filter()->unique()->values();
+    }
+
+    /**
+     * Resolve each punch's device-side user id to a person, keyed
+     * "{deviceId}|{biometricId}".
+     *
+     * Two lookups, in the same order the Attendance Live Log uses: the
+     * device-user mapping table (the join key is the PAIR device+biometric_id,
+     * which no belongsTo can express), then students/staff that carry the
+     * biometric_id themselves.
+     *
+     * @return \Illuminate\Support\Collection<string, array{name: string, type: string, ref: ?string}>
+     */
+    private function resolvePeopleForLogs($logs, int $schoolId)
+    {
+        if ($logs->isEmpty()) {
+            return collect();
+        }
+
+        $deviceIds = $logs->pluck('biometric_device_id')->filter()->unique();
+        $bioIds = $logs->pluck('user_id')->filter()->unique();
+
+        $mappings = \App\Models\School\BiometricDeviceUser::whereIn('biometric_device_id', $deviceIds)
+            ->whereIn('biometric_id', $bioIds)
+            ->with(['student', 'staff.user'])
+            ->get();
+
+        $people = collect();
+        foreach ($mappings as $map) {
+            $name = $map->student?->full_name ?? $map->staff?->user?->name ?? $map->name;
+            if (!$name) {
+                continue;
+            }
+            $people->put($map->biometric_device_id . '|' . $map->biometric_id, [
+                'name' => $name,
+                'type' => $map->student_id ? 'student' : ($map->staff_id ? 'staff' : 'device'),
+                'ref' => $map->student?->admission_no ?? $map->staff?->staff_id_card,
+            ]);
+        }
+
+        // Fallback for punches with no mapping row: a student/staff record that
+        // carries this biometric_id directly.
+        $unresolved = $logs->reject(fn ($l) => $people->has($l->biometric_device_id . '|' . $l->user_id))
+            ->pluck('user_id')->filter()->unique();
+
+        if ($unresolved->isNotEmpty()) {
+            $students = \App\Models\Student::where('school_id', $schoolId)
+                ->whereIn('biometric_id', $unresolved)->get()->keyBy('biometric_id');
+            $staff = \App\Models\Staff::where('school_id', $schoolId)
+                ->whereIn('biometric_id', $unresolved)->with('user')->get()->keyBy('biometric_id');
+
+            foreach ($logs as $log) {
+                $key = $log->biometric_device_id . '|' . $log->user_id;
+                if ($people->has($key)) {
+                    continue;
+                }
+                if ($student = $students->get($log->user_id)) {
+                    $people->put($key, ['name' => $student->full_name, 'type' => 'student', 'ref' => $student->admission_no]);
+                } elseif ($member = $staff->get($log->user_id)) {
+                    $people->put($key, ['name' => $member->user?->name, 'type' => 'staff', 'ref' => $member->staff_id_card]);
+                }
+            }
+        }
+
+        return $people;
     }
 
     /**
@@ -203,7 +377,7 @@ class BiometricDeviceController extends Controller
      */
     public function sendCommand(Request $request, $id)
     {
-        $device = BiometricDevice::findOrFail($id);
+        $device = BiometricDevice::where('school_id', Auth::user()->school_id)->findOrFail($id);
 
         $validated = $request->validate([
             'command' => 'required|string', // clear_logs, reboot, etc.
@@ -226,7 +400,7 @@ class BiometricDeviceController extends Controller
      */
     public function controlPanel($id)
     {
-        $device = BiometricDevice::findOrFail($id);
+        $device = BiometricDevice::where('school_id', Auth::user()->school_id)->findOrFail($id);
 
         // IP Camera devices have their own dashboard on the edit page
         if ($device->push_mode === 'camera') {
@@ -244,7 +418,7 @@ class BiometricDeviceController extends Controller
 
     public function controlPanelLogs($id)
     {
-        $device = BiometricDevice::findOrFail($id);
+        $device = BiometricDevice::where('school_id', Auth::user()->school_id)->findOrFail($id);
         $recentCommands = \App\Models\School\BiometricCommand::where('biometric_device_id', $device->id)
             ->latest()
             ->take(10)
@@ -257,7 +431,7 @@ class BiometricDeviceController extends Controller
      */
     public function deviceLogs($id)
     {
-        $device = BiometricDevice::findOrFail($id);
+        $device = BiometricDevice::where('school_id', Auth::user()->school_id)->findOrFail($id);
 
         return view('school.biometric.devices.device_logs', compact('device'));
     }
@@ -358,7 +532,7 @@ class BiometricDeviceController extends Controller
      */
     public function userMapping($id)
     {
-        $device = BiometricDevice::findOrFail($id);
+        $device = BiometricDevice::where('school_id', Auth::user()->school_id)->findOrFail($id);
 
         // Get device users for this device
         // We eager load 'student' and 'staff' to show current mappings
@@ -368,7 +542,7 @@ class BiometricDeviceController extends Controller
             ->get();
 
         // Fetch Classes for Filter
-        $classes = \App\Models\SchoolClass::where('school_id', Auth::user()->school_id)->get();
+        $classes = \App\Models\SchoolClass::where('school_id', Auth::user()->school_id)->orderedByLevel()->get();
 
         // Fetch All Staff for Dropdown
         $allStaff = \App\Models\Staff::where('school_id', Auth::user()->school_id)
@@ -392,6 +566,17 @@ class BiometricDeviceController extends Controller
             'record_id' => 'required|integer'
         ]);
 
+        $schoolId = Auth::user()->school_id;
+
+        // The device must belong to the caller's school (validated `exists` above
+        // only proves the row exists somewhere — not that it is ours).
+        $device = \App\Models\School\BiometricDevice::where('school_id', $schoolId)
+            ->where('id', $request->device_id)
+            ->first();
+        if (!$device) {
+            return response()->json(['success' => false, 'error' => 'Device not found.'], 404);
+        }
+
         // Find the device user record with trimmed ID
         $bioId = trim($request->biometric_id);
         $deviceUser = \App\Models\School\BiometricDeviceUser::where('biometric_device_id', $request->device_id)
@@ -404,19 +589,26 @@ class BiometricDeviceController extends Controller
             return response()->json(['success' => false, 'error' => 'Device user record not found. Please refresh the list.'], 404);
         }
 
-        // Update mapping
+        // Update mapping. The Student/Staff write is school-scoped so a guessed
+        // record_id can never rewrite another tenant's person.
         if ($request->user_type == 'student') {
+            $updated = \App\Models\Student::where('id', $request->record_id)
+                ->where('school_id', $schoolId)
+                ->update(['biometric_id' => $bioId]);
+            if (!$updated) {
+                return response()->json(['success' => false, 'error' => 'Student not found.'], 404);
+            }
             $deviceUser->student_id = $request->record_id;
             $deviceUser->staff_id = null;
-
-            // Also update the core Student record's biometric_id to match (Normalization)
-            \App\Models\Student::where('id', $request->record_id)->update(['biometric_id' => $bioId]);
         } else {
+            $updated = \App\Models\Staff::where('id', $request->record_id)
+                ->where('school_id', $schoolId)
+                ->update(['biometric_id' => $bioId]);
+            if (!$updated) {
+                return response()->json(['success' => false, 'error' => 'Staff not found.'], 404);
+            }
             $deviceUser->staff_id = $request->record_id;
             $deviceUser->student_id = null;
-
-            // Also update Staff if needed
-            \App\Models\Staff::where('id', $request->record_id)->update(['biometric_id' => $bioId]);
         }
 
         $deviceUser->save();
@@ -493,6 +685,334 @@ class BiometricDeviceController extends Controller
             return response()->json(['results' => [], 'error' => 'Server Error: ' . $e->getMessage()]);
         }
     }
+    /**
+     * Enrollment ("Push users to device") screen.
+     */
+    public function enrollIndex($id)
+    {
+        $device = BiometricDevice::where('school_id', Auth::user()->school_id)->findOrFail($id);
+
+        $service = app(\App\Services\Biometric\BiometricEnrollmentService::class);
+        $canReceive = $service->canReceiveUsers($device);
+        $roster = $service->roster($device);
+
+        $classes = \App\Models\SchoolClass::where('school_id', Auth::user()->school_id)
+            ->orderedByLevel()->get();
+
+        return view('school.biometric.devices.enroll', compact('device', 'roster', 'classes', 'canReceive'));
+    }
+
+    /**
+     * AJAX: candidate students (optionally by class/section) or staff, flagged
+     * with whether they are already enrolled on this device.
+     */
+    public function enrollCandidates(Request $request, $id)
+    {
+        $device = BiometricDevice::where('school_id', Auth::user()->school_id)->findOrFail($id);
+        $schoolId = Auth::user()->school_id;
+        $type = $request->get('type', 'student');
+
+        $onDevice = \App\Models\School\BiometricDeviceUser::where('biometric_device_id', $device->id)
+            ->get()->keyBy(fn ($u) => ($u->student_id ? 's' . $u->student_id : ($u->staff_id ? 't' . $u->staff_id : null)));
+
+        if ($type === 'staff') {
+            $rows = \App\Models\Staff::where('school_id', $schoolId)->with('user')->get()
+                ->map(fn ($s) => [
+                    'id' => $s->id,
+                    'name' => $s->user?->name ?? ('Staff ' . $s->id),
+                    'ref' => $s->staff_id_card,
+                    'biometric_id' => $s->biometric_id,
+                    'on_device' => $onDevice->has('t' . $s->id),
+                ])->values();
+
+            return response()->json(['data' => $rows]);
+        }
+
+        $query = \App\Models\Student::where('school_id', $schoolId)->onRoster();
+
+        if ($request->filled('class_id')) {
+            $classId = $request->class_id;
+            $sectionId = $request->section_id;
+            $query->whereHas('currentSession', function ($q) use ($classId, $sectionId) {
+                $q->where('school_class_id', $classId);
+                if ($sectionId) {
+                    $q->where('section_id', $sectionId);
+                }
+            });
+        }
+
+        $rows = $query->orderBy('first_name')->get()
+            ->map(fn ($s) => [
+                'id' => $s->id,
+                'name' => $s->full_name,
+                'ref' => $s->admission_no,
+                'biometric_id' => $s->biometric_id,
+                'on_device' => $onDevice->has('s' . $s->id),
+            ])->values();
+
+        return response()->json(['data' => $rows]);
+    }
+
+    /**
+     * Queue a push of the selected students/staff onto the device.
+     */
+    public function enrollPush(Request $request, $id)
+    {
+        $device = BiometricDevice::where('school_id', Auth::user()->school_id)->findOrFail($id);
+
+        $request->validate([
+            'students' => 'nullable|array',
+            'students.*' => 'integer',
+            'staff' => 'nullable|array',
+            'staff.*' => 'integer',
+        ]);
+
+        if (empty($request->students) && empty($request->staff)) {
+            return response()->json(['success' => false, 'error' => 'Select at least one person to enroll.'], 422);
+        }
+
+        $service = app(\App\Services\Biometric\BiometricEnrollmentService::class);
+        $result = $service->enroll($device, [
+            'students' => $request->input('students', []),
+            'staff' => $request->input('staff', []),
+        ]);
+
+        if ($result['queued'] === 0 && !empty($result['errors'])) {
+            return response()->json(['success' => false, 'error' => implode(' ', $result['errors'])], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'queued' => $result['queued'],
+            'message' => "{$result['queued']} user(s) queued to push to {$device->name}. The device will apply them on its next sync.",
+        ]);
+    }
+
+    /**
+     * AJAX: current enrollment roster + push status (for live polling).
+     */
+    public function enrollStatus($id)
+    {
+        $device = BiometricDevice::where('school_id', Auth::user()->school_id)->findOrFail($id);
+        $roster = app(\App\Services\Biometric\BiometricEnrollmentService::class)->roster($device);
+
+        return response()->json(['data' => $roster->values()]);
+    }
+
+    /**
+     * Live inbound diagnostics for a device: recent raw hits + health status.
+     * Lets an admin confirm "the device is reaching us / in what format / or is
+     * auth failing" without reading server logs.
+     */
+    public function diagnostics($id)
+    {
+        $device = BiometricDevice::where('school_id', Auth::user()->school_id)->findOrFail($id);
+        $health = app(\App\Services\Biometric\DeviceHealthService::class);
+
+        return response()->json([
+            'status' => $health->status($device),
+            'inbound' => $health->inbound($device->id),
+        ]);
+    }
+
+    /**
+     * Serials of ADMS devices that have contacted us but aren't registered yet
+     * (turns a silent failure into one-click onboarding on the Add Device page).
+     */
+    public function detectedSerials()
+    {
+        $seen = \Illuminate\Support\Facades\Cache::get(
+            \App\Http\Controllers\Api\V1\Biometric\IclockController::UNREGISTERED_CACHE_KEY,
+            []
+        );
+
+        return response()->json(['data' => array_values($seen)]);
+    }
+
+    /**
+     * Biometric API Playground — an in-panel tester/simulator so admins and
+     * integrators can fire sample punches at the real ingest code, see the
+     * request/response, and get copy-paste cURL — without touching any code.
+     */
+    public function playground(Request $request)
+    {
+        $schoolId = Auth::user()->school_id;
+
+        // Playground targets the two cloud ingest paths (JSON webhook + iclock).
+        $devices = BiometricDevice::where('school_id', $schoolId)
+            ->where(function ($q) {
+                $q->whereIn('protocol', ['iclock', 'json_push'])
+                  ->orWhere('push_mode', 'push');
+            })
+            ->get();
+
+        $selectedId = $request->query('device');
+        $catalog = config('biometric_devices');
+
+        return view('school.biometric.devices.playground', compact('devices', 'selectedId', 'catalog'));
+    }
+
+    /**
+     * Execute a playground test IN-PROCESS against the exact ingest controller
+     * a real device would hit. Dry-run by default (nothing persisted); "live"
+     * actually inserts so the admin gets end-to-end proof.
+     */
+    public function playgroundSend(Request $request)
+    {
+        $schoolId = Auth::user()->school_id;
+
+        $request->validate([
+            'device_id' => 'required|integer',
+            'scenario' => 'required|in:json_native,json_bulk,iclock_attlog,custom_json',
+            'user_id' => 'nullable|string|max:50',
+            'timestamp' => 'nullable|string|max:40',
+            'custom_body' => 'nullable|string',
+            'live' => 'nullable|boolean',
+        ]);
+
+        $device = BiometricDevice::where('school_id', $schoolId)->findOrFail($request->device_id);
+        $device->makeVisible('api_token');
+
+        $dryRun = ! $request->boolean('live');
+        $pin = trim((string) ($request->input('user_id') ?: '101'));
+        $ts = $request->input('timestamp') ?: now()->format('Y-m-d H:i:s');
+        $serial = $device->serial_number ?: 'DEVICE_SN';
+
+        try {
+            [$preview, $response] = match ($request->scenario) {
+                'json_native' => $this->runJsonPush($device, [
+                    'DeviceID' => $serial, 'EmployeeID' => $pin,
+                    'Date' => \Carbon\Carbon::parse($ts)->format('Y-m-d'),
+                    'Time' => \Carbon\Carbon::parse($ts)->format('H:i:s'),
+                    'ModeOfPunch' => 'finger',
+                ], $dryRun),
+
+                'json_bulk' => $this->runJsonPush($device, [
+                    'logs' => [[
+                        'user_id' => $pin, 'timestamp' => $ts, 'verify_mode' => 1, 'status' => 0,
+                    ]],
+                ], $dryRun),
+
+                'custom_json' => $this->runJsonPush($device, $this->decodeCustom($request->input('custom_body')), $dryRun),
+
+                'iclock_attlog' => $this->runIclock($device, $pin, $ts, $serial, $dryRun),
+            };
+        } catch (\Throwable $e) {
+            return response()->json(['success' => false, 'error' => $e->getMessage()], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'dry_run' => $dryRun,
+            'preview' => $preview,
+            'response' => $response,
+            'resolved' => $this->resolvePlaygroundPerson($device, $pin),
+        ]);
+    }
+
+    private function decodeCustom(?string $raw): array
+    {
+        $data = json_decode((string) $raw, true);
+        if (!is_array($data)) {
+            throw new \RuntimeException('Custom body is not valid JSON.');
+        }
+        return $data;
+    }
+
+    /**
+     * Invoke the JSON webhook controller in-process (real ingest code path).
+     */
+    private function runJsonPush(BiometricDevice $device, array $payload, bool $dryRun): array
+    {
+        if (!$device->api_token) {
+            $device->generateApiToken();
+            $device->makeVisible('api_token');
+        }
+
+        $url = url('/api/v1/biometric/push-log');
+        $body = $payload;
+        if ($dryRun) {
+            $body['dry_run'] = true;
+        }
+
+        $req = Request::create($url, 'POST', $body);
+        $req->headers->set('Authorization', 'Bearer ' . $device->api_token);
+        $req->headers->set('Accept', 'application/json');
+
+        $resp = app(\App\Http\Controllers\Api\V1\Biometric\BiometricWebhookController::class)->pushLog($req);
+
+        $preview = [
+            'method' => 'POST',
+            'url' => $url,
+            'headers' => ['Authorization' => 'Bearer ' . Str::limit($device->api_token, 12, '…'), 'Content-Type' => 'application/json'],
+            'body' => json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES),
+            'curl' => $this->curlJson($url, $device->api_token, $payload),
+        ];
+
+        return [$preview, ['status' => $resp->getStatusCode(), 'body' => $resp->getData(true)]];
+    }
+
+    /**
+     * Invoke the iclock (ADMS) controller in-process with a tab-separated ATTLOG.
+     */
+    private function runIclock(BiometricDevice $device, string $pin, string $ts, string $serial, bool $dryRun): array
+    {
+        $line = $pin . "\t" . \Carbon\Carbon::parse($ts)->format('Y-m-d H:i:s') . "\t0\t1";
+        $url = url('/iclock/cdata') . '?SN=' . $serial . '&table=ATTLOG';
+
+        $createUrl = $url . ($dryRun ? '&dry_run=1' : '');
+        $req = Request::create($createUrl, 'POST', [], [], [], [], $line);
+
+        $resp = app(\App\Http\Controllers\Api\V1\Biometric\IclockController::class)->receive($req);
+
+        $respBody = $resp instanceof \Illuminate\Http\JsonResponse
+            ? $resp->getData(true)
+            : $resp->getContent();
+
+        $preview = [
+            'method' => 'POST',
+            'url' => $url,
+            'headers' => ['Content-Type' => 'text/plain'],
+            'body' => $line,
+            'curl' => "curl -X POST '" . $url . "' \\\n  --data-binary $'" . str_replace("\t", '\\t', $line) . "'",
+        ];
+
+        return [$preview, ['status' => $resp->getStatusCode(), 'body' => $respBody]];
+    }
+
+    private function curlJson(string $url, string $token, array $payload): string
+    {
+        return "curl -X POST '{$url}' \\\n"
+            . "  -H 'Authorization: Bearer {$token}' \\\n"
+            . "  -H 'Content-Type: application/json' \\\n"
+            . "  -d '" . json_encode($payload, JSON_UNESCAPED_SLASHES) . "'";
+    }
+
+    /**
+     * Resolve a device PIN to a student/staff name for the playground result.
+     */
+    private function resolvePlaygroundPerson(BiometricDevice $device, string $pin): ?array
+    {
+        $map = \App\Models\School\BiometricDeviceUser::where('biometric_device_id', $device->id)
+            ->where('biometric_id', $pin)->with(['student', 'staff.user'])->first();
+
+        $name = $map?->student?->full_name ?? $map?->staff?->user?->name ?? $map?->name;
+
+        if (!$name) {
+            $student = \App\Models\Student::where('school_id', $device->school_id)->where('biometric_id', $pin)->first();
+            if ($student) {
+                return ['name' => $student->full_name, 'type' => 'student', 'ref' => $student->admission_no];
+            }
+            $staff = \App\Models\Staff::where('school_id', $device->school_id)->where('biometric_id', $pin)->with('user')->first();
+            if ($staff) {
+                return ['name' => $staff->user?->name, 'type' => 'staff', 'ref' => $staff->staff_id_card];
+            }
+            return null;
+        }
+
+        return ['name' => $name, 'type' => $map->student_id ? 'student' : ($map->staff_id ? 'staff' : 'device'), 'ref' => null];
+    }
+
     /**
      * Export Templates to JSON.
      */

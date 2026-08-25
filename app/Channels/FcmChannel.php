@@ -27,6 +27,7 @@ class FcmChannel
         $body = $data['body'] ?? '';
         $school = $data['school'] ?? null;
         $extraData = $data['data'] ?? [];
+        $image = $data['image'] ?? null; // optional rich-media (birthday/festival card)
 
         // 1. Validate essential data
         if (!$title || !$body || !$school) {
@@ -64,6 +65,6 @@ class FcmChannel
 
         // 5. Send via FcmService
         Log::info("[FCM Channel] Sending to " . count($tokens) . " device(s) for user {$notifiable->id}");
-        $this->fcmService->sendToTokens($tokens, $title, $body, $extraData);
+        $this->fcmService->sendToTokens($tokens, $title, $body, $extraData, $image);
     }
 }

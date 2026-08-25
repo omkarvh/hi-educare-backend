@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Jobs\ProcessBiometricAttendance;
 use App\Models\School\BiometricDevice;
 use App\Models\School\BiometricLog;
+use App\Services\Biometric\LogDeduplicator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -16,6 +17,8 @@ class BiometricWebhookController extends Controller
 {
     private function authenticateDevice(Request $request): ?BiometricDevice
     {
+        $device = null;
+
         // 1. Bearer Token Auth (Existing)
         $token = $request->bearerToken();
         if ($token && strlen($token) >= 16) {
@@ -26,35 +29,43 @@ class BiometricWebhookController extends Controller
                 ->whereIn('push_mode', ['push', 'camera'])
                 ->where('status', 'active')
                 ->first();
-            if ($device) return $device;
         }
 
         // 2. HTTP Basic Auth (Manufacturer Format - e.g., TimeWatch)
         // Some machines send UserName/Password in Basic Auth header
-        $user = $request->getUser();
-        $pass = $request->getPassword();
-        if ($user && $pass) {
-            // Check if Password matches an API token OR if User matches SerialNo
-            $device = BiometricDevice::where(function($q) use ($user, $pass) {
-                    $q->where('api_token', $pass)
-                      ->orWhere('serial_number', $user);
-                })
-                ->whereIn('push_mode', ['push', 'camera'])
-                ->where('status', 'active')
-                ->first();
-            if ($device) return $device;
+        if (!$device) {
+            $user = $request->getUser();
+            $pass = $request->getPassword();
+            if ($user && $pass) {
+                // Check if Password matches an API token OR if User matches SerialNo
+                $device = BiometricDevice::where(function($q) use ($user, $pass) {
+                        $q->where('api_token', $pass)
+                          ->orWhere('serial_number', $user);
+                    })
+                    ->whereIn('push_mode', ['push', 'camera'])
+                    ->where('status', 'active')
+                    ->first();
+            }
         }
 
         // 3. Body-based Serialno Auth (Manufacturer Format)
-        $serial = $request->input('DeviceSerialno') ?? $request->input('DeviceID') ?? $request->input('deviceSerialno') ?? $request->input('deviceID');
-        if ($serial) {
-            return BiometricDevice::where('serial_number', $serial)
-                ->whereIn('push_mode', ['push', 'camera'])
-                ->where('status', 'active')
-                ->first();
+        if (!$device) {
+            $serial = $request->input('DeviceSerialno') ?? $request->input('DeviceID') ?? $request->input('deviceSerialno') ?? $request->input('deviceID');
+            if ($serial) {
+                $device = BiometricDevice::where('serial_number', $serial)
+                    ->whereIn('push_mode', ['push', 'camera'])
+                    ->where('status', 'active')
+                    ->first();
+            }
         }
 
-        return null;
+        // Optional per-device IP allowlist (shared with the iclock path). Empty
+        // list = no restriction, so token-authenticated devices are unaffected.
+        if ($device && !\App\Http\Controllers\Api\V1\Biometric\IclockController::ipAllowed($request->ip(), $device->allowed_ips)) {
+            return null;
+        }
+
+        return $device;
     }
 
     /**
@@ -62,11 +73,12 @@ class BiometricWebhookController extends Controller
      */
     public function pushLog(Request $request): JsonResponse
     {
-        // DEBUG: Log all incoming raw requests to help the user verify connection
-        Log::info("BiometricWebhook: Incoming Request", [
+        // Do NOT log headers at INFO — they carry Bearer tokens / Basic-auth
+        // passwords, and this fires on every punch. Full body only at DEBUG,
+        // behind the log level, so production logs stay clean and secret-free.
+        Log::debug('BiometricWebhook: incoming', [
             'ip' => $request->ip(),
-            'headers' => $request->headers->all(),
-            'body' => $request->all()
+            'body' => $request->all(),
         ]);
 
         // 1. Authenticate device
@@ -117,8 +129,42 @@ class BiometricWebhookController extends Controller
         $schoolId = $device->school_id;
         $deviceId = $device->id;
 
+        // A device flagged monitoring-only must not silently create attendance.
+        if ($device->is_attendance === false) {
+            return response()->json([
+                'success' => false,
+                'error' => 'This device is not configured for attendance capture.',
+            ], 422);
+        }
+
+        // Dry-run (used by the in-panel API Playground): validate + normalize and
+        // report what WOULD happen, without persisting anything.
+        if ($request->boolean('dry_run')) {
+            return response()->json([
+                'success' => true,
+                'dry_run' => true,
+                'device' => ['id' => $device->id, 'name' => $device->name],
+                'format_detected' => $isManufacturerFormat ? 'native_manufacturer' : 'bulk',
+                'normalized' => array_map(fn ($l) => [
+                    'user_id' => trim((string) ($l['user_id'] ?? '')),
+                    'timestamp' => isset($l['timestamp']) ? \Carbon\Carbon::parse($l['timestamp'])->toDateTimeString() : null,
+                    'status' => $l['status'] ?? 0,
+                    'verify_mode' => $l['verify_mode'] ?? 1,
+                ], $logs),
+            ]);
+        }
+
+        $deduper = app(LogDeduplicator::class);
+
+        \App\Services\Biometric\DeviceHealthService::recordInbound($device->id, [
+            'ok' => true,
+            'transport' => 'json_push',
+            'format' => $isManufacturerFormat ? 'native_manufacturer' : 'bulk',
+            'detail' => count($logs) . ' record(s)',
+        ]);
+
         // 3. Update device last_synced_at
-        $device->update(['last_synced_at' => now()]);
+        $device->update(['last_synced_at' => now(), 'last_error' => null]);
 
         // 4. Insert logs with deduplication
         $newInserted = 0;
@@ -129,10 +175,7 @@ class BiometricWebhookController extends Controller
                 $userId = trim((string) $logData['user_id']);
                 $timestamp = \Carbon\Carbon::parse($logData['timestamp'])->toDateTimeString();
 
-                // Dedup: Atomic 5-minute cache lock to prevent ultra-fast burst punches (bypasses DB lag/concurrency issues)
-                $cacheKey = "bio_punch_{$schoolId}_{$deviceId}_{$userId}";
-
-                if (!\Illuminate\Support\Facades\Cache::add($cacheKey, true, now()->addMinutes(5))) {
+                if ($deduper->isDuplicate($schoolId, $deviceId, $userId, $timestamp)) {
                     $duplicateSkipped++;
                     continue;
                 }

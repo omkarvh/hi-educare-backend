@@ -17,7 +17,7 @@ class CocurricularAreaController extends Controller
 
     public function create()
     {
-        $classes = SchoolClass::orderBy('name')->get();
+        $classes = SchoolClass::orderedByLevel()->get();
         return view('school.cocurricular.create', compact('classes'));
     }
 
@@ -40,7 +40,7 @@ class CocurricularAreaController extends Controller
 
     public function edit(CocurricularArea $cocurricularArea)
     {
-        $classes = SchoolClass::orderBy('name')->get();
+        $classes = SchoolClass::orderedByLevel()->get();
         $assignedClassIds = $cocurricularArea->schoolClasses()->pluck('school_classes.id')->toArray();
         return view('school.cocurricular.edit', compact('cocurricularArea', 'classes', 'assignedClassIds'));
     }

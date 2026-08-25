@@ -11,6 +11,10 @@ class FeeType extends Model
     use HasFactory, BelongsToSchool;
 
     protected $fillable = [
+        // Assignable for the same reason as on FeeGroup: firstOrCreate() in the
+        // opening-due-balance path passes school_id, and outside a web request
+        // there is no authenticated user for BelongsToSchool to fall back on.
+        'school_id',
         'name',
         'fee_code',
         'description',

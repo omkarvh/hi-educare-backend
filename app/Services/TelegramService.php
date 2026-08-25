@@ -57,6 +57,52 @@ class TelegramService
     }
 
     /**
+     * Send a document (file) via Telegram Bot API sendDocument.
+     *
+     * NOTE: the standard cloud Bot API caps uploads at 50 MB — the caller must
+     * check the file size first (see SchoolBackupDestination::TELEGRAM_MAX_BYTES).
+     * No auto-retry: a retry would re-read an already-consumed upload stream.
+     * Returns true on success. Never throws.
+     */
+    public function sendDocument(string $botToken, string $chatId, string $filePath, ?string $caption = null): bool
+    {
+        if (empty($botToken) || empty($chatId) || ! is_file($filePath)) {
+            Log::warning('TelegramService: sendDocument missing bot token, chat ID, or file.');
+            return false;
+        }
+
+        try {
+            $payload = ['chat_id' => $chatId];
+            if (! empty($caption)) {
+                $payload['caption']    = mb_substr($caption, 0, 1024); // Telegram caption limit
+                $payload['parse_mode'] = 'HTML';
+            }
+
+            $response = Http::timeout(120) // uploads are slower than text messages
+                ->attach('document', fopen($filePath, 'r'), basename($filePath))
+                ->post(self::API_BASE . $botToken . '/sendDocument', $payload);
+
+            if ($response->successful() && ($response->json('ok') === true)) {
+                return true;
+            }
+
+            Log::error('TelegramService: sendDocument API returned error.', [
+                'status'   => $response->status(),
+                'response' => $response->json(),
+                'chat_id'  => $chatId,
+            ]);
+
+            return false;
+        } catch (\Exception $e) {
+            Log::error('TelegramService: sendDocument HTTP request failed.', [
+                'error'   => $e->getMessage(),
+                'chat_id' => $chatId,
+            ]);
+            return false;
+        }
+    }
+
+    /**
      * Send a message to the Superadmin Telegram bot.
      */
     public function sendToSuperadmin(string $message): bool

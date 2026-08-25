@@ -21,7 +21,6 @@
                     <label class="sr-only">Filter by @term('class') (Optional)</label>
                     <select name="class_id" class="form-control">
                         <option value="">All @terms('class')</option>
-                        @php $classes = \App\Models\SchoolClass::all(); @endphp
                         @foreach($classes as $class)
                             <option value="{{ $class->id }}" {{ request('class_id') == $class->id ? 'selected' : '' }}>{{ $class->name }}</option>
                         @endforeach

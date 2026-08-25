@@ -42,7 +42,7 @@ class OsmSessionController extends Controller
         }
 
         $sessions = $query->orderByDesc('created_at')->paginate(20)->withQueryString();
-        $classes = SchoolClass::orderBy('name')->get();
+        $classes = SchoolClass::orderedByLevel()->get();
 
         return view('school.osm.sessions.index', compact('sessions', 'classes'));
     }
@@ -93,6 +93,7 @@ class OsmSessionController extends Controller
             ->when($session->section_id, fn ($q) => $q->where('section_id', $session->section_id))
             ->pluck('student_id')->unique();
         $students = Student::whereIn('id', $studentIds)
+            ->whereOnRoster($session->academic_session_id)
             ->orderByRaw('CAST(roll_no AS UNSIGNED), roll_no')->orderBy('first_name')
             ->get(['id', 'first_name', 'middle_name', 'last_name', 'roll_no', 'admission_no']);
 
@@ -322,7 +323,7 @@ class OsmSessionController extends Controller
     {
         return [
             'session'   => $session,
-            'classes'   => SchoolClass::orderBy('name')->get(),
+            'classes'   => SchoolClass::orderedByLevel()->get(),
             'subjects'  => Subject::orderBy('name')->get(['id', 'name', 'subject_code']),
             'exams'     => Exam::query()
                 // Effective-session exams + the exam already linked to this

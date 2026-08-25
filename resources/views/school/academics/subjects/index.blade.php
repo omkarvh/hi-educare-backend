@@ -22,6 +22,7 @@
             <th>@term('subject') Code</th>
             <th>Type</th>
             <th>Group</th>
+            <th>Available For</th>
             <th class="text-right">Actions</th>
         </tr>
     </thead>
@@ -50,6 +51,7 @@
                         '<div class="tpl-gc-field"><span class="tpl-gc-label">@term('subject') Code</span><div class="tpl-gc-value">' + (d.subject_code || '-') + '</div></div>' +
                         '<div class="tpl-gc-field"><span class="tpl-gc-label">Type</span><div class="tpl-gc-value">' + typeChip(d.type) + '</div></div>' +
                         '<div class="tpl-gc-field"><span class="tpl-gc-label">Group</span><div class="tpl-gc-value">' + (d.elective_group_name || '-') + '</div></div>' +
+                        '<div class="tpl-gc-field"><span class="tpl-gc-label">Available For</span><div class="tpl-gc-value">' + (d.available_for || '-') + '</div></div>' +
                         '<div class="tpl-gc-actions">' + (d.actions || '') + '</div>' +
                     '</div>';
                 }
@@ -63,6 +65,7 @@
                 { data: 'subject_code', name: 'subject_code' },
                 { data: 'type', name: 'type', render: function(data) { return typeChip(data); } },
                 { data: 'elective_group_name', name: 'elective_group_name', defaultContent: '-' },
+                { data: 'available_for', name: 'available_for', orderable: false, searchable: false },
                 { data: 'actions', name: 'actions', orderable: false, searchable: false, className: 'text-right text-nowrap' }
             ],
             order: [[0, 'asc']],

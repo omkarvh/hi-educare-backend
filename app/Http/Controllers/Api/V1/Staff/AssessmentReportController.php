@@ -266,7 +266,8 @@ class AssessmentReportController extends Controller
     {
         $sessionId = $this->currentSessionId();
 
-        return Student::whereHas('sessions', fn ($q) => $q->where('school_class_id', $classId)
+        return Student::whereNotExited($sessionId)
+            ->whereHas('sessions', fn ($q) => $q->where('school_class_id', $classId)
                 ->when($sessionId, fn ($qq) => $qq->where('academic_session_id', $sessionId)))
             ->orderByRaw('CAST(roll_no AS UNSIGNED), roll_no')
             ->get(['id', 'first_name', 'last_name', 'roll_no'])

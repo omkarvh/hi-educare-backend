@@ -61,7 +61,7 @@ class LeadEntranceController extends Controller
     {
         $classId = $request->integer('class_id') ?: null;
 
-        $classes = SchoolClass::orderBy('name')->get();
+        $classes = SchoolClass::orderedByLevel()->get();
 
         $query = LeadEntranceTest::query()
             ->with(['enquiry.schoolClass'])

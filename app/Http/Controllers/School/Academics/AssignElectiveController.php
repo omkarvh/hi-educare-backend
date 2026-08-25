@@ -17,7 +17,7 @@ class AssignElectiveController extends Controller
      */
     public function index(Request $request)
     {
-        $classes = SchoolClass::all();
+        $classes = SchoolClass::orderedByLevel()->get();
         $students = collect();
         $electiveSubjects = collect();
         $selectedClassId = $request->class_id;
